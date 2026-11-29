@@ -116,6 +116,20 @@ class ProfileScreen extends ConsumerStatefulWidget {
   ConsumerState<ProfileScreen> createState() => _ProfileScreenState();
 }
 
+/// 2 つの時点のユーザーのデコが、並びも調整も含めて同じか (#1431)。
+@visibleForTesting
+bool hasSameDecorations(User a, User b) {
+  if (a.avatarDecorations.length != b.avatarDecorations.length) return false;
+  for (final (i, d) in a.avatarDecorations.indexed) {
+    final e = b.avatarDecorations[i];
+    if ((d.id, d.url, d.angle, d.flipH, d.offsetX, d.offsetY) !=
+        (e.id, e.url, e.angle, e.flipH, e.offsetX, e.offsetY)) {
+      return false;
+    }
+  }
+  return true;
+}
+
 class _ProfileScreenState extends ConsumerState<ProfileScreen>
     with TickerProviderStateMixin {
   final _scrollController = ScrollController();
@@ -748,10 +762,31 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen>
   bool get _excludeMediaReplies => _user.showMediaReplies == false;
 
   @override
-  Widget build(BuildContext context) => FilterScope(
-    filterContext: FilterContext.account,
-    child: Builder(builder: _buildFiltered),
-  );
+  Widget build(BuildContext context) {
+    _syncOwnDecorations();
+    return FilterScope(
+      filterContext: FilterContext.account,
+      child: Builder(builder: _buildFiltered),
+    );
+  }
+
+  /// 自分のデコが変わったら、ヘッダーのアイコンへ映す (#1431)。
+  ///
+  /// デコの画面は保存の応答をアカウントへ書き戻すが、ここが描いているのは
+  /// 手元の [_user] なので、戻っても古いアイコンのまま残る。
+  ///
+  /// ⚠ 画面の戻り値では受けない。プロフィール編集の中から開いた回と、保存の応答が
+  /// 閉じた後に届いた回を取りこぼす。
+  /// ⚠ アカウントの値を常に優先するのではなく、**変わったときだけ**移す。手元の
+  /// [_user] は開くたびに引き直しているので、ふだんはこちらのほうが新しい。
+  void _syncOwnDecorations() {
+    ref.listen(currentAccountProvider.select((a) => a?.user), (prev, next) {
+      if (prev == null || next == null) return;
+      if (prev.id != next.id || next.id != widget.user.id) return;
+      if (hasSameDecorations(prev, next)) return;
+      setState(() => _user = next);
+    });
+  }
 
   Widget _buildFiltered(BuildContext context) {
     final user = _user;
@@ -1896,7 +1931,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen>
   }
 
   /// 自分のプロフィールにも出す軽量メニュー。メンション / ミュート / ブロックは
-  /// 自分には無意味なため、自己適用しうるコピー系のみを並べる。
+  /// 自分には無意味なため、コピー系と自分のアカウントの設定（デコ等）だけを並べる。
   /// コピー処理は [_buildRelationshipButtons] の PopupMenu と [_copyAcct] /
   /// [_copyUrl] を共有する。
   Widget _buildOwnProfileMenu() {
@@ -1913,6 +1948,12 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen>
             _openCollections(CollectionsMode.included);
           case 'featured_tags':
             _editFeaturedTags();
+          case 'decorations':
+            // ⚠ 開いた側（デッキのカラム）のアカウントのスコープを運ぶ (#1150)。
+            context.push(
+              '/profile/decorations',
+              extra: extraWithProviderScope(context),
+            );
         }
       },
       itemBuilder: (_) => [
@@ -1926,6 +1967,9 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen>
             value: 'featured_tags',
             child: Text('紹介するハッシュタグを編集'),
           ),
+        // プロフィール編集の中にも入口があるが、手数が多い (#1431)。
+        if (ref.read(currentAdapterProvider) is AvatarDecorationSupport)
+          const PopupMenuItem(value: 'decorations', child: Text('デコる')),
         if (_supportsCollections) ...[
           const PopupMenuItem(
             value: 'my_collections',
