@@ -851,7 +851,14 @@ class MisskeyAdapter extends DecentralizedBackendAdapter
   }
 
   @override
-  Future<void> unrepeatPost(Post post) => client.deleteNote(post.id);
+  Future<void> unrepeatPost(Post post) async {
+    // ⚠⚠ Misskey のリノートの取り消しは、リノートのノート自体の削除。元の投稿を
+    // 渡されると**元の投稿が消える**ので、リノートのノート以外は断る (#1430)。
+    if (post.reblog == null) {
+      throw ArgumentError('unrepeatPost requires a renote');
+    }
+    await client.deleteNote(post.id);
+  }
 
   @override
   Future<Instance> getInstance() async {
