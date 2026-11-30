@@ -47,6 +47,7 @@ import 'emoji_text.dart';
 import 'filter_notice_row.dart';
 import 'filter_scope.dart';
 import 'home_menu.dart' show pickFollowedChannel;
+import 'hover_users_overlay.dart';
 import 'inline_custom_emoji.dart';
 import 'post_touch_action_row.dart';
 import 'preview_card_widget.dart';
@@ -2352,6 +2353,7 @@ class _PostTileState extends ConsumerState<PostTile> {
     context,
     ref,
     UserListTab(UserListKind.favouritedBy, post.id),
+    post: post,
   );
 
   /// 引用している投稿の一覧を開く (#1072)。
@@ -2367,6 +2369,7 @@ class _PostTileState extends ConsumerState<PostTile> {
     context,
     ref,
     UserListTab(UserListKind.rebloggedBy, post.id),
+    post: post,
   );
 
   /// グループ（AP Group アクター）が Announce した投稿のリブログヘッダー (#811)。
@@ -2501,8 +2504,7 @@ class _CountChip extends ConsumerStatefulWidget {
   ConsumerState<_CountChip> createState() => _CountChipState();
 }
 
-class _CountChipState extends ConsumerState<_CountChip>
-    with _HoverUsersOverlay {
+class _CountChipState extends ConsumerState<_CountChip> with HoverUsersOverlay {
   @override
   void dispose() {
     disposeHover();
@@ -2515,7 +2517,7 @@ class _CountChipState extends ConsumerState<_CountChip>
     final kind = widget.hoverKind;
     if (post == null || kind == null) return null;
     final adapter = ref.read(currentAdapterProvider);
-    const q = TimelineQuery(limit: _HoverUsersOverlay.hoverMaxAvatars + 1);
+    const q = TimelineQuery(limit: HoverUsersOverlay.hoverMaxAvatars + 1);
     switch (kind) {
       case _CountHoverKind.reblog:
         if (adapter is MastodonAdapter) {
@@ -2579,189 +2581,6 @@ class _CountChipState extends ConsumerState<_CountChip>
       onEnter: (_) => hoverEnter(),
       onExit: (_) => hoverExit(),
       child: result,
-    );
-  }
-}
-
-/// 短時間に同じリアクションへ繰り返しホバーしても API を叩き直さないための
-/// インメモリキャッシュ。key は `noteId reactionKey`。
-class _ReactionUsersCache {
-  static final Map<String, List<User>> _cache = {};
-
-  static List<User>? get(String key) => _cache[key];
-
-  static void put(String key, List<User> users) {
-    if (_cache.length > 200) _cache.clear();
-    _cache[key] = users;
-  }
-}
-
-/// リアクション / ブースト / お気に入り等のチップにポインタを合わせたとき、
-/// 「誰がやったか」のアバターをオーバーレイ表示する共通機構 (#575 / #856)。
-///
-/// ホスト State は [hoverFetch]（未対応なら null を返す）/ [hoverCacheKey] /
-/// [hoverTotalCount] / [hoverFallbackHost] を実装し、build の [MouseRegion] で
-/// [hoverEnter] / [hoverExit] を、dispose で [disposeHover] を呼ぶ。表示可否は
-/// [userHoverPopupProvider] トグルで制御し、キャッシュは [_ReactionUsersCache]
-/// を共有する。ポインタ環境でのみ発火するためプラットフォーム分岐は不要。
-mixin _HoverUsersOverlay<T extends ConsumerStatefulWidget> on ConsumerState<T> {
-  static const _hoverDelay = Duration(milliseconds: 350);
-  static const hoverMaxAvatars = 10;
-
-  Timer? _hoverTimer;
-  OverlayEntry? _overlay;
-  bool _loading = false;
-  bool _failed = false;
-  bool _fetching = false;
-  List<User>? _users;
-
-  /// 「誰がやったか」を取得する。未対応 adapter 等では null を返してホバーを
-  /// 無効化する。delay 経過後に一度だけ呼ばれる。
-  Future<List<User>>? hoverFetch();
-  String get hoverCacheKey;
-  int get hoverTotalCount;
-  String? get hoverFallbackHost;
-
-  void hoverEnter() {
-    if (!ref.read(userHoverPopupProvider)) return;
-    _hoverTimer?.cancel();
-    _hoverTimer = Timer(_hoverDelay, _showHoverOverlay);
-  }
-
-  void hoverExit() {
-    _hoverTimer?.cancel();
-    _removeHoverOverlay();
-  }
-
-  void disposeHover() {
-    _hoverTimer?.cancel();
-    _removeHoverOverlay();
-  }
-
-  Future<void> _showHoverOverlay() async {
-    if (!mounted) return;
-    final cached = _ReactionUsersCache.get(hoverCacheKey);
-    if (cached != null) {
-      _users = cached;
-      _failed = false;
-      _loading = false;
-      _insertHoverOverlay();
-      return;
-    }
-    // 飛行中の再ホバー: ローディング表示だけ出し直して、**2 本目は発射しない**。
-    // [hoverFetch] は呼んだ時点でリクエストが出るので、この判定を後ろに置くと
-    // 離脱→再ホバーのたびに誰も await しない future が生まれる。ハンドラが付いて
-    // いないため、回線断や 5xx で落ちると unhandled async error としてゾーンへ
-    // 抜け、Sentry の crash-free rate を汚す。[hoverExit] は飛行中の取得を止め
-    // ないので、この経路は普通のマウス操作で踏める。
-    // ここで挿し直したオーバーレイは、先行の取得が終わったときの
-    // `_overlay?.markNeedsBuild()` で中身が入る。
-    if (_fetching) {
-      _loading = true;
-      _failed = false;
-      _insertHoverOverlay();
-      return;
-    }
-    // 未キャッシュ: fetcher が無ければ（非対応 adapter 等）何も出さない。
-    final future = hoverFetch();
-    if (future == null) return;
-    // await をまたぐ間に、この State が別の投稿へ再利用されうる。PostTile は
-    // リストで key を持たないため、ライブ更新で TL の先頭に投稿が入ると
-    // [_CountChipState] が別の投稿を描画する。[hoverCacheKey] は現在の投稿から
-    // 都度組み立てられるので、await 明けに読み直すと **投稿 A の結果が投稿 B の
-    // キーで static キャッシュに入る**。[_ReactionUsersCache] は 200 件残るため、
-    // 以後 B をホバーするたびに A のブースト者が出続ける (#920)。
-    final requestedKey = hoverCacheKey;
-    _loading = true;
-    _failed = false;
-    _insertHoverOverlay();
-    _fetching = true;
-    try {
-      final users = await future;
-      _ReactionUsersCache.put(requestedKey, users);
-      if (!mounted) return;
-      if (hoverCacheKey != requestedKey) {
-        _discardStaleHover();
-        return;
-      }
-      _users = users;
-      _loading = false;
-    } catch (_) {
-      if (!mounted) return;
-      if (hoverCacheKey != requestedKey) {
-        _discardStaleHover();
-        return;
-      }
-      _failed = true;
-      _loading = false;
-    } finally {
-      _fetching = false;
-    }
-    // オーバーレイがまだ表示中なら内容を更新。
-    _overlay?.markNeedsBuild();
-  }
-
-  /// await 明けに別の投稿の State になっていたときの後始末。取得結果は元の
-  /// キーでキャッシュ済みなので捨ててよい。ローディング表示のまま放置すると
-  /// スピナーが回りっぱなしになるので、オーバーレイごと畳む（ポインタが載った
-  /// ままなら、いったん外して入れ直せば現在の投稿として取り直される）。
-  void _discardStaleHover() {
-    _loading = false;
-    _failed = false;
-    _users = null;
-    _removeHoverOverlay();
-  }
-
-  void _insertHoverOverlay() {
-    if (_overlay != null) {
-      _overlay!.markNeedsBuild();
-      return;
-    }
-    final overlayState = Overlay.maybeOf(context);
-    if (overlayState == null) return;
-    _overlay = OverlayEntry(builder: _buildHoverOverlay);
-    overlayState.insert(_overlay!);
-  }
-
-  void _removeHoverOverlay() {
-    _overlay?.remove();
-    _overlay = null;
-  }
-
-  Widget _buildHoverOverlay(BuildContext overlayContext) {
-    final box = context.findRenderObject() as RenderBox?;
-    final overlayBox =
-        Overlay.of(context).context.findRenderObject() as RenderBox?;
-    if (box == null || overlayBox == null || !box.attached) {
-      return const SizedBox.shrink();
-    }
-    final chipOffset = box.localToGlobal(Offset.zero, ancestor: overlayBox);
-    final chipSize = box.size;
-    final overlaySize = overlayBox.size;
-    const overlayWidth = 220.0;
-    const margin = 8.0;
-    var left = chipOffset.dx;
-    if (left + overlayWidth + margin > overlaySize.width) {
-      left = overlaySize.width - overlayWidth - margin;
-    }
-    if (left < margin) left = margin;
-    // チップの上に出す。上端に余裕がなければ下に出す。
-    final showAbove = chipOffset.dy > 160;
-    return Positioned(
-      left: left,
-      top: showAbove ? null : chipOffset.dy + chipSize.height + 4,
-      bottom: showAbove ? overlaySize.height - chipOffset.dy + 4 : null,
-      width: overlayWidth,
-      child: IgnorePointer(
-        child: _ReactionUsersTooltip(
-          loading: _loading,
-          failed: _failed,
-          users: _users ?? const [],
-          totalCount: hoverTotalCount,
-          maxAvatars: hoverMaxAvatars,
-          fallbackHost: hoverFallbackHost,
-        ),
-      ),
     );
   }
 }
@@ -2850,7 +2669,7 @@ class _ReactionChip extends ConsumerStatefulWidget {
 }
 
 class _ReactionChipState extends ConsumerState<_ReactionChip>
-    with _HoverUsersOverlay {
+    with HoverUsersOverlay {
   @override
   void dispose() {
     disposeHover();
@@ -2868,7 +2687,7 @@ class _ReactionChipState extends ConsumerState<_ReactionChip>
           widget.post.id,
           type: widget.reactionKey,
           query: const TimelineQuery(
-            limit: _HoverUsersOverlay.hoverMaxAvatars + 1,
+            limit: HoverUsersOverlay.hoverMaxAvatars + 1,
           ),
         )
         .then((r) => r.users);
@@ -3048,110 +2867,6 @@ class _ReactionChipState extends ConsumerState<_ReactionChip>
     final host = inner.substring(at + 1);
     if (host == '.' || host.isEmpty) return ':$name:';
     return ':$name@$host:';
-  }
-}
-
-/// ホバー時に表示する「リアクションした人」一覧の中身。
-class _ReactionUsersTooltip extends StatelessWidget {
-  final bool loading;
-  final bool failed;
-  final List<User> users;
-  final int totalCount;
-  final int maxAvatars;
-  final String? fallbackHost;
-
-  const _ReactionUsersTooltip({
-    required this.loading,
-    required this.failed,
-    required this.users,
-    required this.totalCount,
-    required this.maxAvatars,
-    required this.fallbackHost,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final Widget body;
-    if (loading) {
-      body = Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          const SizedBox(
-            width: 14,
-            height: 14,
-            child: CircularProgressIndicator(strokeWidth: 2),
-          ),
-          const SizedBox(width: 8),
-          Text('読み込み中…', style: theme.textTheme.bodySmall),
-        ],
-      );
-    } else if (failed) {
-      body = Text('取得できませんでした', style: theme.textTheme.bodySmall);
-    } else if (users.isEmpty) {
-      body = Text('リアクションした人はいません', style: theme.textTheme.bodySmall);
-    } else {
-      final shown = users.take(maxAvatars).toList();
-      final remaining = totalCount - shown.length;
-      body = Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          for (final user in shown)
-            Padding(
-              padding: const EdgeInsets.symmetric(vertical: 2),
-              child: Row(
-                children: [
-                  UserAvatar(user: user, size: 20, compact: true),
-                  const SizedBox(width: 6),
-                  Flexible(
-                    child: EmojiText(
-                      user.displayName?.isNotEmpty == true
-                          ? user.displayName!
-                          : user.username,
-                      emojis: user.emojis,
-                      // Misskey の /notes/reactions・/notes/renotes は reactor の
-                      // emojis を空で返すため、名前の :emoji: は fallbackHost で
-                      // 解決する。ローカル reactor は現在ホストで解決できるが、
-                      // リモート reactor の名前絵文字は現在ホストの /emoji/name.webp
-                      // に無く 404 → shortcode がそのまま出ていた (#856)。reactor
-                      // 自身の host で解決する（ローカルは現在ホスト＝従来どおり）。
-                      fallbackHost: user.host ?? fallbackHost,
-                      style: theme.textTheme.bodySmall,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          if (remaining > 0)
-            Padding(
-              padding: const EdgeInsets.only(top: 2),
-              child: Text('ほか $remaining 人', style: theme.textTheme.bodySmall),
-            ),
-        ],
-      );
-    }
-
-    return Material(
-      color: Colors.transparent,
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-        decoration: BoxDecoration(
-          color: theme.colorScheme.surfaceContainerHighest,
-          borderRadius: BorderRadius.circular(8),
-          boxShadow: const [
-            BoxShadow(
-              color: Colors.black26,
-              blurRadius: 8,
-              offset: Offset(0, 2),
-            ),
-          ],
-        ),
-        child: body,
-      ),
-    );
   }
 }
 

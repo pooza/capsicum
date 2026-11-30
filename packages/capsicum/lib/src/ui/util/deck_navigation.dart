@@ -7,6 +7,7 @@ import '../../model/account.dart';
 import '../../model/account_key.dart';
 import '../../model/deck_column.dart';
 import '../../provider/account_manager_provider.dart';
+import '../widget/remote_user_list_hint.dart';
 import 'deck_tabs.dart';
 
 /// デッキのカラムの中であることを示す (#1148)。
@@ -175,19 +176,34 @@ void openChannel(
 
 /// ユーザー一覧（フォロー / フォロワー / 反応した人）を開く (#1150)。
 ///
-/// アダプタが対応していなければ何もしない。
-void openUserList(BuildContext context, WidgetRef ref, UserListTab tab) {
+/// アダプタが対応していなければ何もしない。お気に入り / ブーストの一覧では、その投稿を
+/// [post] で渡す（リモートの投稿の注記に使う・#1432）。
+void openUserList(
+  BuildContext context,
+  WidgetRef ref,
+  UserListTab tab, {
+  Post? post,
+}) {
+  // ⚠ 渡し忘れると、リモートの投稿でも注記が出ず「いません」に戻る (#1432)。
+  assert(
+    post != null ||
+        (tab.kind != UserListKind.favouritedBy &&
+            tab.kind != UserListKind.rebloggedBy),
+  );
   final adapter = ref.read(currentAdapterProvider);
   final fetcher = userListFetcher(adapter, tab);
   if (fetcher == null) return;
   openColumnOrPush(
     context,
     tab,
+    seed: post,
     push: () => context.push(
       '/users',
       extra: {
         'title': deckOnlyTabLabel(ref, tab, adapter, listen: false),
         'fetcher': fetcher,
+        if (post != null)
+          'remoteOrigin': remoteUserListOrigin(adapter, tab, post),
       },
     ),
   );

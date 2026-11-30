@@ -90,6 +90,7 @@ import 'ui/screen/user_list_screen.dart';
 import 'ui/screen/word_mute_screen.dart';
 import 'ui/util/provider_scope_carrier.dart';
 import 'ui/widget/desktop_menu_bar.dart';
+import 'ui/widget/remote_user_list_hint.dart';
 import 'ui/widget/shell_back_gesture_scope.dart';
 
 /// Navigator key exposed for navigation from notification taps.
@@ -649,6 +650,7 @@ final routerProvider = Provider<GoRouter>((ref) {
               return UserListScreen(
                 title: extra['title'] as String,
                 fetcher: extra['fetcher'] as UserListFetcher,
+                remoteOrigin: extra['remoteOrigin'] as RemoteUserListOrigin?,
               );
             },
           ),
