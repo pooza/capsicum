@@ -204,6 +204,15 @@ minor 内の patch 更新（自前 3 鯖は pooza が本番へリリース日に
 
 ⚠ **フォーク固有のオペ変更（nginx / rc.d / モロヘイヤ連携）は、`-bshockdon` タグが切られてから見る。**
 
+### 先読みのあと、5.0.0 までに入った分（upstream 同士・2026-12-03）
+
+先読み（10-20）より後の、ベータと RC の期間に入った機能を、v5.0.0 のタグで突き合わせた。⚠ **リリースノートの「Added」は 5.0 全体の一覧なので、どれが先読みの後に入ったかは各 PR の日付で見る。**
+
+- 🔴 **`source.spoiler_field` は 5.0.0 に無い。**#40824 は 11-18 に差し戻された（mastodon#41743）。⚠ **リリースノートには #40824 が載ったまま**なので、ノートだけ読むと「ある」と誤読する。capsicum の [#1322](https://github.com/pooza/capsicum/issues/1322) は**値があるときだけスイッチを出す**（`posting_defaults_screen.dart`）ので、5.0.0 では出ないだけで害は無い。戻ってきたら何もせず効く
+- 🟡 **`/api/v2/instance` の `configuration.collections`**（`max_items` 25 / `max_name_length` 40 / `max_description_length` 100・mastodon#41680）。capsicum は 25 件を決め打ちしている（`collection_detail_screen.dart` の `_maxMembers`）が、値は今と同じ。上限が変わったら読みに行く
+- ⚪ **none（Web 専用）**: タイムラインで反応の数を出さない設定（mastodon#41561・`initial_state` だけで API に出ない）/ リレーへ公開投稿を出すかの設定（mastodon#41636・Web の設定画面だけ）/ 2 段階認証で WebAuthn を TOTP なしで使える（mastodon#41608）
+- ⚪ **rc.3 → 5.0.0**: controllers / serializers / routes の変更なし。認証エラーの 422（mastodon#41503）は Devise（Web のフォーム）の設定、空の検索の 400（mastodon#40214）は capsicum の入口がすべて空の語を止めている
+
 ## 関連
 
 - [#721](https://github.com/pooza/capsicum/issues/721) Mastodon 4.6 互換性確認（受動・closed）
