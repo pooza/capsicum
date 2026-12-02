@@ -16,6 +16,7 @@ import '../../provider/preferences_provider.dart';
 import '../../provider/server_config_provider.dart';
 import '../../provider/supporter_status_provider.dart';
 import '../../service/info_bot_follow_keeper.dart';
+import '../../service/sentry_op_failure.dart';
 import '../../service/server_version_checker.dart';
 import '../../service/tco_resolver.dart';
 import '../../url_helper.dart';
@@ -25,6 +26,7 @@ import '../../util/user_acct.dart';
 import '../util/deck_navigation.dart';
 import '../util/fediverse_link.dart';
 import '../util/hashtag_actions.dart';
+import '../util/op_error.dart';
 import '../util/provider_scope_carrier.dart';
 import '../util/relative_time.dart';
 import '../util/scroll_thresholds.dart';
@@ -38,6 +40,7 @@ import '../widget/filter_scope.dart';
 import '../widget/page_card.dart';
 import '../widget/post_tile.dart';
 import '../widget/report_comment_dialog.dart';
+import '../widget/retry_error_view.dart';
 import '../widget/server_badge.dart';
 import '../widget/timeline_older_prompt.dart';
 import '../widget/user_avatar.dart';
@@ -173,6 +176,17 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen>
   bool _loadingMoreClips = false;
   bool _hasMoreClips = true;
   bool _clipsTabLoaded = false;
+
+  // ギャラリー・ページ・クリップのタブの失敗（v2.15 のリリース前レビュー・
+  // #1428）。⚠ 最初の取得の失敗を「ありません」と出さない。続きの失敗は
+  // 末尾に再試行を出し、自動では叩き直さない（`_hasMore` を true のまま
+  // 残すと、末尾に来るたびに失敗する取得を投げ続けていた）。
+  Object? _galleryError;
+  bool _galleryMoreFailed = false;
+  Object? _pagesError;
+  bool _pagesMoreFailed = false;
+  Object? _clipsError;
+  bool _clipsMoreFailed = false;
 
   bool get _hasGalleryTab => ref.read(currentAdapterProvider) is GallerySupport;
   bool get _hasPagesTab => ref.read(currentAdapterProvider) is PagesSupport;
@@ -483,25 +497,41 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen>
         setState(() {
           _galleryPosts = posts;
           _loadingGallery = false;
+          _galleryError = null;
           _hasMoreGallery = posts.length >= 20;
         });
       }
-    } catch (e) {
+    } catch (e, st) {
       _galleryTabLoaded = false;
-      if (mounted) setState(() => _loadingGallery = false);
+      _reportTabFailure('gallery.list', 'user_posts', e, st);
+      if (mounted) {
+        setState(() {
+          _loadingGallery = false;
+          _galleryError = e;
+        });
+      }
     }
   }
 
+  void _retryGallery() {
+    setState(() {
+      _loadingGallery = true;
+      _galleryError = null;
+    });
+    _loadGalleryPosts();
+  }
+
   Future<void> _loadMoreGalleryPosts() async {
-    if (_loadingMoreGallery || !_hasMoreGallery || _galleryPosts.isEmpty) {
+    if (_loadingMoreGallery ||
+        _galleryMoreFailed ||
+        !_hasMoreGallery ||
+        _galleryPosts.isEmpty) {
       return;
     }
-
-    setState(() => _loadingMoreGallery = true);
-
     final adapter = ref.read(currentAdapterProvider);
     if (adapter == null || adapter is! GallerySupport) return;
 
+    setState(() => _loadingMoreGallery = true);
     try {
       final older = await (adapter as GallerySupport).getUserGalleryPosts(
         widget.user.id,
@@ -514,8 +544,14 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen>
           _hasMoreGallery = older.length >= 20;
         });
       }
-    } catch (e) {
-      if (mounted) setState(() => _loadingMoreGallery = false);
+    } catch (e, st) {
+      _reportTabFailure('gallery.list', 'user_posts_more', e, st);
+      if (mounted) {
+        setState(() {
+          _loadingMoreGallery = false;
+          _galleryMoreFailed = true;
+        });
+      }
     }
   }
 
@@ -533,23 +569,41 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen>
         setState(() {
           _pages = pages;
           _loadingPages = false;
+          _pagesError = null;
           _hasMorePages = pages.length >= 20;
         });
       }
-    } catch (e) {
+    } catch (e, st) {
       _pagesTabLoaded = false;
-      if (mounted) setState(() => _loadingPages = false);
+      _reportTabFailure('pages.list', 'user_pages', e, st);
+      if (mounted) {
+        setState(() {
+          _loadingPages = false;
+          _pagesError = e;
+        });
+      }
     }
   }
 
+  void _retryPages() {
+    setState(() {
+      _loadingPages = true;
+      _pagesError = null;
+    });
+    _loadPages();
+  }
+
   Future<void> _loadMorePages() async {
-    if (_loadingMorePages || !_hasMorePages || _pages.isEmpty) return;
-
-    setState(() => _loadingMorePages = true);
-
+    if (_loadingMorePages ||
+        _pagesMoreFailed ||
+        !_hasMorePages ||
+        _pages.isEmpty) {
+      return;
+    }
     final adapter = ref.read(currentAdapterProvider);
     if (adapter is! PagesSupport) return;
 
+    setState(() => _loadingMorePages = true);
     try {
       final older = await (adapter as PagesSupport).getUserPages(
         widget.user.id,
@@ -562,8 +616,14 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen>
           _hasMorePages = older.length >= 20;
         });
       }
-    } catch (e) {
-      if (mounted) setState(() => _loadingMorePages = false);
+    } catch (e, st) {
+      _reportTabFailure('pages.list', 'user_pages_more', e, st);
+      if (mounted) {
+        setState(() {
+          _loadingMorePages = false;
+          _pagesMoreFailed = true;
+        });
+      }
     }
   }
 
@@ -581,17 +641,37 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen>
         setState(() {
           _clips = clips;
           _loadingClips = false;
+          _clipsError = null;
           _hasMoreClips = clips.length >= 20;
         });
       }
-    } catch (e) {
+    } catch (e, st) {
       _clipsTabLoaded = false;
-      if (mounted) setState(() => _loadingClips = false);
+      _reportTabFailure('clip.list', 'user_clips', e, st);
+      if (mounted) {
+        setState(() {
+          _loadingClips = false;
+          _clipsError = e;
+        });
+      }
     }
   }
 
+  void _retryClips() {
+    setState(() {
+      _loadingClips = true;
+      _clipsError = null;
+    });
+    _loadClips();
+  }
+
   Future<void> _loadMoreClips() async {
-    if (_loadingMoreClips || !_hasMoreClips || _clips.isEmpty) return;
+    if (_loadingMoreClips ||
+        _clipsMoreFailed ||
+        !_hasMoreClips ||
+        _clips.isEmpty) {
+      return;
+    }
     final adapter = ref.read(currentAdapterProvider);
     if (adapter is! ClipFavoriteSupport) return;
 
@@ -608,10 +688,56 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen>
           _hasMoreClips = older.length >= 20;
         });
       }
-    } catch (e) {
-      if (mounted) setState(() => _loadingMoreClips = false);
+    } catch (e, st) {
+      _reportTabFailure('clip.list', 'user_clips_more', e, st);
+      if (mounted) {
+        setState(() {
+          _loadingMoreClips = false;
+          _clipsMoreFailed = true;
+        });
+      }
     }
   }
+
+  /// ギャラリー・ページ・クリップのタブの取得の失敗を残す（#1428）。⚠ 画面は
+  /// 閉じていても残す（`ref` は読まない・アカウントは先に取っておけないので
+  /// 現在のもの）。
+  void _reportTabFailure(
+    String tagKey,
+    String operation,
+    Object error,
+    StackTrace stackTrace,
+  ) {
+    reportOpFailure(
+      tagKey: tagKey,
+      operation: operation,
+      error: error,
+      stackTrace: stackTrace,
+      account: mounted ? ref.accountForReport : null,
+    );
+  }
+
+  /// 続きの取得に失敗したときの末尾の行（#1428）。⚠ 自動では取り直さない。
+  Widget _loadMoreRetryRow(VoidCallback onRetry) => Padding(
+    padding: const EdgeInsets.all(16),
+    child: Column(
+      children: [
+        Text('続きを読み込めませんでした', style: Theme.of(context).textTheme.bodySmall),
+        TextButton(onPressed: onRetry, child: const Text('再試行')),
+      ],
+    ),
+  );
+
+  /// 最初の取得に失敗したときの画面（#1428）。⚠「ありません」と出さない。
+  List<Widget> _tabError(String what, Object error, VoidCallback onRetry) => [
+    SliverFillRemaining(
+      hasScrollBody: false,
+      child: RetryErrorView(
+        message: '$whatを読み込めませんでした\n${summarizeOpError(error)}',
+        onRetry: onRetry,
+      ),
+    ),
+  ];
 
   Future<void> _loadRelationship() async {
     // ⚠ 操作の await 中に画面を閉じると、ここへは dispose 後に来る（#1423）。
@@ -1056,6 +1182,9 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen>
         ),
       ];
     }
+    if (_galleryPosts.isEmpty && _galleryError != null) {
+      return _tabError('ギャラリー投稿', _galleryError!, _retryGallery);
+    }
     if (_galleryPosts.isEmpty) {
       return [
         const SliverFillRemaining(child: Center(child: Text('ギャラリー投稿はありません'))),
@@ -1066,65 +1195,77 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen>
       SliverPadding(
         padding: const EdgeInsets.all(8),
         sliver: SliverList(
-          delegate: SliverChildBuilderDelegate((context, index) {
-            if (index >= _galleryPosts.length) {
-              return const Padding(
-                padding: EdgeInsets.all(16),
-                child: Center(child: CircularProgressIndicator()),
-              );
-            }
-            final post = _galleryPosts[index];
-            final thumbnail = post.files.isNotEmpty
-                ? post.files.first.previewUrl ?? post.files.first.url
-                : null;
-            return Padding(
-              padding: const EdgeInsets.only(bottom: 8),
-              child: Card(
-                clipBehavior: Clip.antiAlias,
-                child: InkWell(
-                  onTap: () => openGalleryPost(context, post),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      if (thumbnail != null)
-                        AspectRatio(
-                          aspectRatio: 16 / 9,
-                          child: post.isSensitive
-                              ? Container(
-                                  color:
-                                      theme.colorScheme.surfaceContainerHighest,
-                                  child: const Center(
-                                    child: Icon(Icons.visibility_off),
-                                  ),
-                                )
-                              : Image.network(
-                                  thumbnail,
-                                  fit: BoxFit.cover,
-                                  errorBuilder: (_, _, _) => Container(
+          delegate: SliverChildBuilderDelegate(
+            (context, index) {
+              if (index >= _galleryPosts.length) {
+                if (_galleryMoreFailed) {
+                  return _loadMoreRetryRow(() {
+                    setState(() => _galleryMoreFailed = false);
+                    _loadMoreGalleryPosts();
+                  });
+                }
+                return const Padding(
+                  padding: EdgeInsets.all(16),
+                  child: Center(child: CircularProgressIndicator()),
+                );
+              }
+              final post = _galleryPosts[index];
+              final thumbnail = post.files.isNotEmpty
+                  ? post.files.first.previewUrl ?? post.files.first.url
+                  : null;
+              return Padding(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: Card(
+                  clipBehavior: Clip.antiAlias,
+                  child: InkWell(
+                    onTap: () => openGalleryPost(context, post),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        if (thumbnail != null)
+                          AspectRatio(
+                            aspectRatio: 16 / 9,
+                            child: post.isSensitive
+                                ? Container(
                                     color: theme
                                         .colorScheme
                                         .surfaceContainerHighest,
                                     child: const Center(
-                                      child: Icon(Icons.broken_image),
+                                      child: Icon(Icons.visibility_off),
+                                    ),
+                                  )
+                                : Image.network(
+                                    thumbnail,
+                                    fit: BoxFit.cover,
+                                    errorBuilder: (_, _, _) => Container(
+                                      color: theme
+                                          .colorScheme
+                                          .surfaceContainerHighest,
+                                      child: const Center(
+                                        child: Icon(Icons.broken_image),
+                                      ),
                                     ),
                                   ),
-                                ),
+                          ),
+                        Padding(
+                          padding: const EdgeInsets.all(12),
+                          child: Text(
+                            post.title,
+                            style: theme.textTheme.titleMedium,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                          ),
                         ),
-                      Padding(
-                        padding: const EdgeInsets.all(12),
-                        child: Text(
-                          post.title,
-                          style: theme.textTheme.titleMedium,
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
                 ),
-              ),
-            );
-          }, childCount: _galleryPosts.length + (_loadingMoreGallery ? 1 : 0)),
+              );
+            },
+            childCount:
+                _galleryPosts.length +
+                (_loadingMoreGallery || _galleryMoreFailed ? 1 : 0),
+          ),
         ),
       ),
     ];
@@ -1138,6 +1279,9 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen>
         ),
       ];
     }
+    if (_pages.isEmpty && _pagesError != null) {
+      return _tabError('ページ', _pagesError!, _retryPages);
+    }
     if (_pages.isEmpty) {
       return [
         const SliverFillRemaining(child: Center(child: Text('ページはありません'))),
@@ -1147,15 +1291,25 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen>
       SliverPadding(
         padding: const EdgeInsets.all(8),
         sliver: SliverList(
-          delegate: SliverChildBuilderDelegate((context, index) {
-            if (index >= _pages.length) {
-              return const Padding(
-                padding: EdgeInsets.all(16),
-                child: Center(child: CircularProgressIndicator()),
-              );
-            }
-            return PageCard(page: _pages[index]);
-          }, childCount: _pages.length + (_loadingMorePages ? 1 : 0)),
+          delegate: SliverChildBuilderDelegate(
+            (context, index) {
+              if (index >= _pages.length) {
+                if (_pagesMoreFailed) {
+                  return _loadMoreRetryRow(() {
+                    setState(() => _pagesMoreFailed = false);
+                    _loadMorePages();
+                  });
+                }
+                return const Padding(
+                  padding: EdgeInsets.all(16),
+                  child: Center(child: CircularProgressIndicator()),
+                );
+              }
+              return PageCard(page: _pages[index]);
+            },
+            childCount:
+                _pages.length + (_loadingMorePages || _pagesMoreFailed ? 1 : 0),
+          ),
         ),
       ),
     ];
@@ -1174,6 +1328,9 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen>
         ),
       ];
     }
+    if (_clips.isEmpty && _clipsError != null) {
+      return _tabError('クリップ', _clipsError!, _retryClips);
+    }
     if (_clips.isEmpty) {
       return [
         const SliverFillRemaining(child: Center(child: Text('クリップはありません'))),
@@ -1181,32 +1338,42 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen>
     }
     return [
       SliverList(
-        delegate: SliverChildBuilderDelegate((context, index) {
-          if (index >= _clips.length) {
-            return const Padding(
-              padding: EdgeInsets.all(16),
-              child: Center(child: CircularProgressIndicator()),
+        delegate: SliverChildBuilderDelegate(
+          (context, index) {
+            if (index >= _clips.length) {
+              if (_clipsMoreFailed) {
+                return _loadMoreRetryRow(() {
+                  setState(() => _clipsMoreFailed = false);
+                  _loadMoreClips();
+                });
+              }
+              return const Padding(
+                padding: EdgeInsets.all(16),
+                child: Center(child: CircularProgressIndicator()),
+              );
+            }
+            final clip = _clips[index];
+            final description = clip.description;
+            return ListTile(
+              key: ValueKey('profile-clip-${clip.id}'),
+              leading: const Icon(Icons.content_paste),
+              title: Text(clip.name),
+              subtitle: description == null || description.isEmpty
+                  ? null
+                  : Text(
+                      description,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+              onTap: () => context.push(
+                '/clip/${clip.id}',
+                extra: extraWithProviderScope(context, {'clip': clip}),
+              ),
             );
-          }
-          final clip = _clips[index];
-          final description = clip.description;
-          return ListTile(
-            key: ValueKey('profile-clip-${clip.id}'),
-            leading: const Icon(Icons.content_paste),
-            title: Text(clip.name),
-            subtitle: description == null || description.isEmpty
-                ? null
-                : Text(
-                    description,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-            onTap: () => context.push(
-              '/clip/${clip.id}',
-              extra: extraWithProviderScope(context, {'clip': clip}),
-            ),
-          );
-        }, childCount: _clips.length + (_loadingMoreClips ? 1 : 0)),
+          },
+          childCount:
+              _clips.length + (_loadingMoreClips || _clipsMoreFailed ? 1 : 0),
+        ),
       ),
     ];
   }

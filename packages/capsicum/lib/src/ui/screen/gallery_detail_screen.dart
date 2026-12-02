@@ -172,9 +172,11 @@ class _GalleryLikeButton extends ConsumerStatefulWidget {
 
 class _GalleryLikeButtonState extends ConsumerState<_GalleryLikeButton> {
   // ⚠ 前に詳細で変えていれば、その写しを使う（#1420・一覧の投稿は取得時のまま）。
-  late final GalleryLike? _remembered = ref.read(
-    galleryLikeOverridesProvider,
-  )[widget.post.id];
+  // ⚠ 一覧を取り直して値が変わっていれば、写しは使わない（#1428）。
+  late final GalleryLike? _remembered = galleryLikeFor(
+    widget.post,
+    ref.read(galleryLikeOverridesProvider),
+  );
   late bool _isLiked = _remembered?.isLiked ?? widget.post.isLiked ?? false;
   late int _likedCount = _remembered?.likedCount ?? widget.post.likedCount;
   bool _toggling = false;
@@ -189,7 +191,15 @@ class _GalleryLikeButtonState extends ConsumerState<_GalleryLikeButton> {
     // 使えなくなるが、そこで書けないと「押してすぐ戻る」がまさに取りこぼす。
     final overrides = ref.read(galleryLikeOverridesProvider.notifier);
     void remember(bool isLiked, int likedCount) => overrides.update(
-      (m) => {...m, widget.post.id: (isLiked: isLiked, likedCount: likedCount)},
+      (m) => {
+        ...m,
+        widget.post.id: (
+          isLiked: isLiked,
+          likedCount: likedCount,
+          baseIsLiked: widget.post.isLiked,
+          baseLikedCount: widget.post.likedCount,
+        ),
+      },
     );
 
     final wasLiked = _isLiked;
