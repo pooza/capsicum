@@ -20,10 +20,7 @@ void main() {
     });
 
     test('その他の type もラベルが返る', () {
-      expect(
-        notificationTypeDisplay(NotificationType.favourite).label,
-        'お気に入り',
-      );
+      expect(notificationTypeDisplay(NotificationType.favourite).label, 'いいね');
       expect(notificationTypeDisplay(NotificationType.follow).label, 'フォロー');
       expect(
         notificationTypeDisplay(NotificationType.reaction).label,

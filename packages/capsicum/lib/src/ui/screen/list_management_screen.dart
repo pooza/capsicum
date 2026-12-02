@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../provider/account_manager_provider.dart';
 import '../../provider/list_provider.dart';
+import '../../util/action_labels.dart';
 import '../../util/exception_scrub.dart';
 import '../util/op_error.dart';
 import '../widget/bottom_safe_area.dart';
@@ -13,13 +14,19 @@ import '../widget/list_settings_dialog.dart';
 class ListManagementScreen extends ConsumerWidget {
   const ListManagementScreen({super.key});
 
+  /// 「カスタムフィード」/「リスト」(#1373)。ダイアログや通知はタップの時点の
+  /// アカウントで決める。
+  static String _label(WidgetRef ref) =>
+      listLabelFrom(ref.read(currentAdapterProvider));
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final listsAsync = ref.watch(listsProvider);
+    final label = listLabelFrom(ref.watch(currentAdapterProvider));
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('リスト管理'),
+        title: Text('$label管理'),
         backgroundColor: Theme.of(context).colorScheme.inversePrimary,
         actions: [
           IconButton(
@@ -35,17 +42,17 @@ class ListManagementScreen extends ConsumerWidget {
           error: (_, _) => const Center(child: Text('読み込みに失敗しました')),
           data: (lists) {
             if (lists.isEmpty) {
-              return const Center(
+              return Center(
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Icon(Icons.list, size: 48, color: Colors.grey),
-                    SizedBox(height: 16),
-                    Text('リストがありません'),
-                    SizedBox(height: 8),
+                    const Icon(Icons.list, size: 48, color: Colors.grey),
+                    const SizedBox(height: 16),
+                    Text('$labelがありません'),
+                    const SizedBox(height: 8),
                     Text(
-                      '右上の＋ボタンからリストを作成できます',
-                      style: TextStyle(color: Colors.grey),
+                      '右上の＋ボタンから$labelを作成できます',
+                      style: const TextStyle(color: Colors.grey),
                     ),
                   ],
                 ),
@@ -62,7 +69,7 @@ class ListManagementScreen extends ConsumerWidget {
                   onTap: () => context.push('/lists/members', extra: list),
                   trailing: IconButton(
                     icon: const Icon(Icons.more_horiz),
-                    tooltip: 'リストの操作',
+                    tooltip: '$labelの操作',
                     onPressed: () => _showActionSheet(context, ref, list),
                   ),
                 );
@@ -76,14 +83,15 @@ class ListManagementScreen extends ConsumerWidget {
 
   void _showCreateDialog(BuildContext context, WidgetRef ref) {
     final controller = TextEditingController();
+    final label = _label(ref);
     showDialog(
       context: context,
       builder: (dialogContext) => AlertDialog(
-        title: const Text('リストを作成'),
+        title: Text('$labelを作成'),
         content: TextField(
           controller: controller,
           autofocus: true,
-          decoration: const InputDecoration(hintText: 'リスト名'),
+          decoration: InputDecoration(hintText: '$label名'),
         ),
         actions: [
           TextButton(
@@ -153,14 +161,15 @@ class ListManagementScreen extends ConsumerWidget {
 
   void _showRenameDialog(BuildContext context, WidgetRef ref, PostList list) {
     final controller = TextEditingController(text: list.title);
+    final label = _label(ref);
     showDialog(
       context: context,
       builder: (dialogContext) => AlertDialog(
-        title: const Text('リスト名を変更'),
+        title: Text('$label名を変更'),
         content: TextField(
           controller: controller,
           autofocus: true,
-          decoration: const InputDecoration(hintText: 'リスト名'),
+          decoration: InputDecoration(hintText: '$label名'),
         ),
         actions: [
           TextButton(
@@ -191,6 +200,7 @@ class ListManagementScreen extends ConsumerWidget {
     final messenger = ScaffoldMessenger.of(context);
     final adapter = ref.read(currentAdapterProvider);
     if (adapter == null || adapter is! ListSupport) return;
+    final label = listLabelFrom(adapter);
 
     final change = await showListSettingsDialog(context, list);
     if (change == null) return;
@@ -212,7 +222,7 @@ class ListManagementScreen extends ConsumerWidget {
     if (error == null) {
       ref.invalidate(listsProvider);
       messenger.showSnackBar(
-        SnackBar(content: Text('リスト「${list.title}」の設定を変更しました')),
+        SnackBar(content: Text('$label「${list.title}」の設定を変更しました')),
       );
     } else {
       messenger.showSnackBar(
@@ -222,11 +232,12 @@ class ListManagementScreen extends ConsumerWidget {
   }
 
   void _showDeleteDialog(BuildContext context, WidgetRef ref, PostList list) {
+    final label = _label(ref);
     showDialog(
       context: context,
       builder: (dialogContext) => AlertDialog(
-        title: const Text('リストを削除'),
-        content: Text('リスト「${list.title}」を削除しますか？'),
+        title: Text('$labelを削除'),
+        content: Text('$label「${list.title}」を削除しますか？'),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(dialogContext),
@@ -253,12 +264,13 @@ class ListManagementScreen extends ConsumerWidget {
     final messenger = ScaffoldMessenger.of(context);
     final adapter = ref.read(currentAdapterProvider);
     if (adapter == null || adapter is! ListSupport) return;
+    final label = listLabelFrom(adapter);
     try {
       await (adapter as ListSupport).createList(title);
       ref.invalidate(listsProvider);
-      messenger.showSnackBar(SnackBar(content: Text('リスト「$title」を作成しました')));
+      messenger.showSnackBar(SnackBar(content: Text('$label「$title」を作成しました')));
     } catch (e) {
-      messenger.showSnackBar(const SnackBar(content: Text('リストの作成に失敗しました')));
+      messenger.showSnackBar(SnackBar(content: Text('$labelの作成に失敗しました')));
     }
   }
 
@@ -271,12 +283,15 @@ class ListManagementScreen extends ConsumerWidget {
     final messenger = ScaffoldMessenger.of(context);
     final adapter = ref.read(currentAdapterProvider);
     if (adapter == null || adapter is! ListSupport) return;
+    final label = listLabelFrom(adapter);
     try {
       await (adapter as ListSupport).updateList(id, title);
       ref.invalidate(listsProvider);
-      messenger.showSnackBar(SnackBar(content: Text('リスト名を「$title」に変更しました')));
+      messenger.showSnackBar(
+        SnackBar(content: Text('$label名を「$title」に変更しました')),
+      );
     } catch (e) {
-      messenger.showSnackBar(const SnackBar(content: Text('リスト名の変更に失敗しました')));
+      messenger.showSnackBar(SnackBar(content: Text('$label名の変更に失敗しました')));
     }
   }
 
@@ -288,14 +303,15 @@ class ListManagementScreen extends ConsumerWidget {
     final messenger = ScaffoldMessenger.of(context);
     final adapter = ref.read(currentAdapterProvider);
     if (adapter == null || adapter is! ListSupport) return;
+    final label = listLabelFrom(adapter);
     try {
       await (adapter as ListSupport).deleteList(list.id);
       ref.invalidate(listsProvider);
       messenger.showSnackBar(
-        SnackBar(content: Text('リスト「${list.title}」を削除しました')),
+        SnackBar(content: Text('$label「${list.title}」を削除しました')),
       );
     } catch (e) {
-      messenger.showSnackBar(const SnackBar(content: Text('リストの削除に失敗しました')));
+      messenger.showSnackBar(SnackBar(content: Text('$labelの削除に失敗しました')));
     }
   }
 }

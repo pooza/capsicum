@@ -18,7 +18,8 @@ enum NotificationTypeLabel {
         case "reblog", "renote":
             return reblogLabel
         case "favourite":
-            return "お気に入り"
+            // Mastodon 5.0 の呼び名 (#1373)。
+            return "いいね"
         case "follow":
             return "フォロー"
         case "follow_request", "receiveFollowRequest":

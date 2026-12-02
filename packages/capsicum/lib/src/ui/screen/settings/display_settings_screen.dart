@@ -48,7 +48,7 @@ class DisplaySettingsScreen extends ConsumerWidget {
           SwitchListTile(
             title: const Text('ポインタを合わせて「誰がやったか」を表示'),
             subtitle: const Text(
-              'リアクション・ブースト・お気に入りのチップにマウスポインタを合わせると、'
+              'リアクション・ブースト・いいねのチップにマウスポインタを合わせると、'
               '誰がそれをしたかをアバターで表示します（ポインタ環境のみ・タッチ端末では影響しません）',
             ),
             value: ref.watch(userHoverPopupProvider),

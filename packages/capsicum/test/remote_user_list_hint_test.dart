@@ -32,7 +32,8 @@ Post _post(String host) => Post(
 
 const _favourited = UserListTab(UserListKind.favouritedBy, 'p1');
 const _reblogged = UserListTab(UserListKind.rebloggedBy, 'p1');
-const _hint = 'お気に入りした人の一覧は不正確な場合があります。';
+// Mastodon 5.0 の呼び名 (#1373)。
+const _hint = 'いいねした人の一覧は不正確な場合があります。';
 const _link = 'remote.example で正確な情報を見る';
 const _none = 'ユーザーはいません';
 
@@ -108,7 +109,7 @@ void main() {
     await tester.pumpWidget(
       app(
         UserListScreen(
-          title: 'お気に入り',
+          title: 'いいね',
           fetcher: (_) async => (users: <User>[], nextCursor: null),
           remoteOrigin: remoteUserListOrigin(
             mastodon,
@@ -128,7 +129,7 @@ void main() {
     await tester.pumpWidget(
       app(
         UserListScreen(
-          title: 'お気に入り',
+          title: 'いいね',
           fetcher: (_) async => (users: <User>[], nextCursor: null),
         ),
       ),

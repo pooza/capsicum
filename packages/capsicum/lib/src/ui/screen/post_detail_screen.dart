@@ -10,6 +10,7 @@ import '../../provider/account_manager_provider.dart';
 import '../../provider/is_cat_provider.dart';
 import '../../provider/preferences_provider.dart';
 import '../../provider/server_config_provider.dart';
+import '../../util/action_labels.dart';
 import '../util/deck_navigation.dart';
 import '../util/keyboard_list_navigation.dart';
 import '../util/op_error.dart';
@@ -213,7 +214,7 @@ class _PostDetailScreenState extends ConsumerState<PostDetailScreen>
     if (adapter is! FavoriteSupport) return;
     _runner().run(
       () => (adapter as FavoriteSupport).favoritePost(a.targetPost.id),
-      'お気に入りに追加しました',
+      '${favouriteLabelFrom(adapter)}しました',
     );
   });
 
@@ -222,7 +223,7 @@ class _PostDetailScreenState extends ConsumerState<PostDetailScreen>
     if (adapter is! BookmarkSupport) return;
     _runner().run(
       () => (adapter as BookmarkSupport).bookmarkPost(a.targetPost.id),
-      '${a.bookmarkLabel}に追加しました',
+      a.bookmarkLabels.added,
     );
   });
 
@@ -264,7 +265,8 @@ class _PostDetailScreenState extends ConsumerState<PostDetailScreen>
           label: '現在の${ref.watch(postLabelProvider)}',
           children: buildPostActionMenuEntries(
             boostLabel: ref.watch(reblogLabelProvider),
-            bookmarkLabel: ref.watch(bookmarkLabelProvider),
+            favoriteLabel: favouriteLabelFrom(menuAdapter),
+            bookmarkLabel: ref.watch(bookmarkLabelsProvider).action,
             // 概念の有無は**選択ではなくアダプタ**で決まる (#980)。read でなく
             // watch なのは、アカウント切り替えで項目の有無が変わるため。
             supportsFavorite: menuAdapter is FavoriteSupport,

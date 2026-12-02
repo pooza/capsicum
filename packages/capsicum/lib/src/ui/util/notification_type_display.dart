@@ -40,7 +40,10 @@ NotificationTypeDisplay notificationTypeDisplay(
     case NotificationType.reblog:
       return NotificationTypeDisplay(icon: Icons.repeat, label: reblogLabel);
     case NotificationType.favourite:
-      return const NotificationTypeDisplay(icon: Icons.star, label: 'お気に入り');
+      // Mastodon だけの種類（Misskey はリアクション）。5.0 の「いいね」(#1373)。
+      // ⚠ ネイティブの既定（`NotificationTypeLabel.swift` ×2 /
+      // `notification_type_label.cpp`）とは手動同期。
+      return const NotificationTypeDisplay(icon: Icons.star, label: 'いいね');
     case NotificationType.follow:
       return const NotificationTypeDisplay(
         icon: Icons.person_add,

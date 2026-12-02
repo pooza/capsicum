@@ -10,6 +10,7 @@ import 'package:sentry_flutter/sentry_flutter.dart';
 import '../../constants.dart';
 import '../../provider/account_manager_provider.dart';
 import '../../provider/server_config_provider.dart';
+import '../../util/action_labels.dart';
 import '../../util/exception_scrub.dart';
 import '../widget/desktop_menu_model.dart';
 import 'post_action_error.dart';
@@ -377,6 +378,7 @@ class PostActionRunner {
 /// 「選択するまで項目が無い」という #835 が避けたい挙動そのものになる。
 List<MenuEntry> buildPostActionMenuEntries({
   required String boostLabel,
+  required String favoriteLabel,
   required String bookmarkLabel,
   required bool supportsFavorite,
   required bool supportsBookmark,
@@ -418,7 +420,7 @@ List<MenuEntry> buildPostActionMenuEntries({
     if (supportsFavorite || supportsBookmark) const MenuGroupSeparator(),
     if (supportsFavorite)
       MenuActionEntry(
-        label: 'お気に入り',
+        label: favoriteLabel,
         icon: Icons.star_outline,
         onSelected: enabledIf(availability?.canFavorite ?? false, onFavorite),
       ),
@@ -452,7 +454,7 @@ class PostActionAvailability {
     required this.canBookmark,
     required this.canReact,
     required this.boostLabel,
-    required this.bookmarkLabel,
+    required this.bookmarkLabels,
   });
 
   /// [post] に対する判定を組む。[post] はタイムラインに並んでいる行そのもの
@@ -483,7 +485,7 @@ class PostActionAvailability {
       canBookmark: adapter is BookmarkSupport,
       canReact: adapter is ReactionSupport,
       boostLabel: ref.read(reblogLabelProvider),
-      bookmarkLabel: ref.read(bookmarkLabelProvider),
+      bookmarkLabels: ref.read(bookmarkLabelsProvider),
     );
   }
 
@@ -506,8 +508,8 @@ class PostActionAvailability {
   /// 「ブースト」/「リノート」。サーバー種別で変わる。
   final String boostLabel;
 
-  /// 「ブックマーク」/「お気に入り」。
-  final String bookmarkLabel;
+  /// 「投稿を保存」/「お気に入り」まわりの文言 (#1373)。
+  final BookmarkLabels bookmarkLabels;
 }
 
 /// [reblogLabelProvider] を **投げずに** 読む (#1027-C2)。

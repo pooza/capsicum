@@ -165,7 +165,8 @@ void main() {
     );
     await openDrawer(tester);
 
-    await tester.tap(find.text('リスト'));
+    // ListSupport だけのアダプタ（Mastodon 相当）なので、5.0 の呼び名 (#1373)。
+    await tester.tap(find.text('カスタムフィード'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('L1'));
     await tester.pumpAndSettle();

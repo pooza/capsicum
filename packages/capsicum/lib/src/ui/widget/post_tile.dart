@@ -1364,7 +1364,8 @@ class _PostTileState extends ConsumerState<PostTile> {
     final canUnrepeat = isOwnRenote || targetPost.reblogged;
     final messenger = ScaffoldMessenger.of(context);
     final boostLabel = ref.read(reblogLabelProvider);
-    final bookmarkLabel = ref.read(bookmarkLabelProvider);
+    final favoriteLabel = ref.read(favouriteLabelProvider);
+    final bookmarkLabels = ref.read(bookmarkLabelsProvider);
     // メニューを開いた時点の locale を確定させておく。BottomSheet の rebuild 時に
     // 外側 PostTile の context が deactivate 済みだと Localizations.localeOf が
     // null check で落ちるため、ここで一度だけ解決して閉包に取り込む（#659）。
@@ -1435,13 +1436,13 @@ class _PostTileState extends ConsumerState<PostTile> {
                 if (adapter is FavoriteSupport)
                   item(
                     leading: const Icon(Icons.star_outline),
-                    title: const Text('お気に入り'),
+                    title: Text(favoriteLabel),
                     onSelected: () => _runAction(
                       messenger,
                       () => (adapter as FavoriteSupport).favoritePost(
                         targetPost.id,
                       ),
-                      'お気に入りに追加しました',
+                      '$favoriteLabelしました',
                     ),
                   ),
                 if (adapter is ReactionSupport)
@@ -1540,13 +1541,13 @@ class _PostTileState extends ConsumerState<PostTile> {
                 if (adapter is BookmarkSupport)
                   item(
                     leading: const Icon(Icons.bookmark_outline),
-                    title: Text(bookmarkLabel),
+                    title: Text(bookmarkLabels.action),
                     onSelected: () => _runAction(
                       messenger,
                       () => (adapter as BookmarkSupport).bookmarkPost(
                         targetPost.id,
                       ),
-                      '$bookmarkLabelに追加しました',
+                      bookmarkLabels.added,
                     ),
                   ),
                 // クリップ (#1050)。入れる・外すはシートの中で切り替える。

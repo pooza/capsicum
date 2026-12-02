@@ -14,7 +14,6 @@ import '../../provider/deck_provider.dart';
 import '../../provider/list_provider.dart';
 import '../../provider/platform_providers.dart';
 import '../../provider/preferences_provider.dart';
-import '../../provider/server_config_provider.dart';
 import '../../provider/supporter_purchase_provider.dart';
 import '../../provider/timeline_provider.dart';
 import '../../service/resident_mode_service.dart';
@@ -240,7 +239,10 @@ List<HomeNavItem> buildHomeNavItems(
       ),
     ],
     HomeNavItem(
-      title: bookmarkLabelFrom(adapter),
+      title: BookmarkLabels.from(
+        adapter,
+        postLabel: postLabelFrom(mulukhiya),
+      ).list,
       icon: Icons.bookmark_outline,
       onSelected: () => act(() => context.push('/bookmarks')),
     ),
@@ -254,7 +256,7 @@ List<HomeNavItem> buildHomeNavItems(
         // FavoriteSupport と ReactionSupport を両方持つアダプターが入ると、
         // カウントチップ（provider 由来「リアクション」）とここ（直書き
         // 「お気に入り」）が同じ機能に別名を付ける。
-        title: favouriteLabelFrom(adapter),
+        title: favouritesListLabelFrom(adapter),
         icon: Icons.star_outline,
         onSelected: () => act(() => context.push('/favorites')),
       ),
@@ -277,7 +279,7 @@ List<HomeNavItem> buildHomeNavItems(
       ),
     if (adapter is ListSupport)
       HomeNavItem(
-        title: 'リスト',
+        title: listLabelFrom(adapter),
         icon: Icons.list,
         onSelected: () => act(() => showListChooser(timelineContext, ref)),
       ),
@@ -1219,6 +1221,8 @@ Future<void> showListChooser(BuildContext context, WidgetRef ref) async {
   // アカウントになり、一覧を引いたアカウントとずれうる（リストの id は
   // サーバーローカル）。
   final listedFor = ref.read(currentAccountProvider)?.key;
+  // 「カスタムフィード」/「リスト」(#1373)。
+  final label = listLabelFrom(adapter);
 
   final List<PostList> lists;
   try {
@@ -1227,7 +1231,7 @@ Future<void> showListChooser(BuildContext context, WidgetRef ref) async {
     if (context.mounted) {
       ScaffoldMessenger.of(
         context,
-      ).showSnackBar(const SnackBar(content: Text('リストの取得に失敗しました')));
+      ).showSnackBar(SnackBar(content: Text('$labelの取得に失敗しました')));
     }
     return;
   }
@@ -1241,12 +1245,12 @@ Future<void> showListChooser(BuildContext context, WidgetRef ref) async {
         children: [
           Padding(
             padding: const EdgeInsets.all(16),
-            child: Text('リスト', style: Theme.of(context).textTheme.titleMedium),
+            child: Text(label, style: Theme.of(context).textTheme.titleMedium),
           ),
           if (lists.isEmpty)
-            const Padding(
-              padding: EdgeInsets.fromLTRB(16, 0, 16, 8),
-              child: Text('リストはありません'),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+              child: Text('$labelはありません'),
             )
           else
             for (final list in lists)
@@ -1263,7 +1267,7 @@ Future<void> showListChooser(BuildContext context, WidgetRef ref) async {
           const Divider(height: 1),
           ListTile(
             leading: const Icon(Icons.settings, size: 20),
-            title: const Text('リストを管理'),
+            title: Text('$labelを管理'),
             dense: true,
             onTap: () {
               Navigator.pop(context);

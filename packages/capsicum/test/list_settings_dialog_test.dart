@@ -39,7 +39,7 @@ void main() {
   testWidgets('Mastodon: 返信の範囲とホームからの排他を出し、公開は出さない', (tester) async {
     await open(tester, mastodonList);
 
-    expect(find.text('このリストに表示する返信'), findsOneWidget);
+    expect(find.text('このカスタムフィードに表示する返信'), findsOneWidget);
     for (final label in listRepliesPolicyLabels.values) {
       expect(find.text(label), findsOneWidget);
     }
@@ -51,7 +51,7 @@ void main() {
     await open(tester, misskeyList);
 
     expect(find.text('公開する'), findsOneWidget);
-    expect(find.text('このリストに表示する返信'), findsNothing);
+    expect(find.text('このカスタムフィードに表示する返信'), findsNothing);
     expect(find.text('メンバーの投稿をホームに表示しない'), findsNothing);
   });
 

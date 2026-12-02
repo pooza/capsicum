@@ -53,9 +53,10 @@ class TouchActionSettingsScreen extends ConsumerWidget {
   String _label(PostTouchAction action, String reblogLabel) {
     return switch (action) {
       PostTouchAction.reply => '返信',
-      PostTouchAction.favorite => 'お気に入り',
+      // Mastodon 5.0 の呼び名 (#1373)。
+      PostTouchAction.favorite => 'いいね',
       PostTouchAction.reaction => 'リアクション',
-      PostTouchAction.bookmark => 'ブックマーク',
+      PostTouchAction.bookmark => '投稿を保存',
       PostTouchAction.boost => reblogLabel,
       PostTouchAction.quote => '引用',
     };

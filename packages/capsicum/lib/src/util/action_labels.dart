@@ -32,13 +32,93 @@ import '../model/account.dart';
 String reblogLabelFrom(MulukhiyaService? mulukhiya, Object? adapter) =>
     mulukhiya?.reblogLabel ?? (adapter is ReactionSupport ? 'リノート' : 'ブースト');
 
-/// お気に入り / リアクションの呼称 (#1238)。
+/// いいね（Mastodon のお気に入り）/ リアクションの呼称 (#1238)。
 ///
 /// ⚠ **provider（`favouriteLabelProvider`）だけでは足りない。**デッキの見出しは
 /// 「周りのスコープのアカウント」ではなく**そのカラムのアダプタ**で決めるので、
 /// アダプタを受ける関数が要る。provider も中でこれを呼ぶ。
+///
+/// ⚠ **Mastodon 5.0 で「お気に入り」が「いいね」になった**（#1373・上流の
+/// `status.like`）。版や種類で分けない方針なので、4.7 の Mastodon と Akkoma
+/// （同じアダプタを通る）も「いいね」になる（2026-12-03 pooza）。⚠ Misskey の
+/// 「お気に入り」はブックマーク相当の別機能で、[BookmarkLabels] の側にある。
 String favouriteLabelFrom(Object? adapter) =>
-    adapter is ReactionSupport ? 'リアクション' : 'お気に入り';
+    adapter is ReactionSupport ? 'リアクション' : 'いいね';
+
+/// リスト（Mastodon 5.0 の「カスタムフィード」）の呼称 (#1373)。
+///
+/// 上流の `column.custom_feeds`。⚠ Misskey は「リスト」のまま（Misskey 自身の
+/// 呼び名）。⚠ 5.0.0 の ja はカスタムフィードまわりの細かい文言（メンバーの
+/// 管理・返信の範囲など）が未訳なので、capsicum は「リスト」の語をこの呼び名に
+/// 置き換えた文を組む。⚠ フィルターの適用先（`filter_labels.dart` の
+/// 「ホームおよびリスト」）は上流の ja.yml に揃える側で、5.0.0 でも変わって
+/// いないので、ここを通さない。
+String listLabelFrom(Object? adapter) =>
+    adapter is ReactionSupport ? 'リスト' : 'カスタムフィード';
+
+/// いいねした投稿の一覧の見出し (#1373・上流の `navigation_bar.liked_posts`)。
+///
+/// 一覧は [FavoriteSupport] にだけある（Misskey には出さない・`home_menu`）。
+/// Misskey で呼ばれたときは [favouriteLabelFrom] と同じ呼び名に落とす。
+String favouritesListLabelFrom(Object? adapter) =>
+    adapter is ReactionSupport ? favouriteLabelFrom(adapter) : 'いいねした投稿';
+
+/// 保存（Mastodon のブックマーク）/ お気に入り（Misskey）の文言 (#1373)。
+///
+/// ⚠ **Misskey の「お気に入り」は意味的に Mastodon のブックマーク相当**で、
+/// Mastodon の「いいね」(`FavoriteSupport`) とは別機能（docs/CLAUDE.md の
+/// 機能マッピング）。呼び名だけ `ReactionSupport` の有無で切り替える。
+///
+/// ⚠ **Mastodon 5.0 で操作名と一覧名が分かれた**（上流の `status.save`「投稿を
+/// 保存」/ `column.saved_posts`「保存した投稿」）。4.7 までは「ブックマーク」の
+/// 1 語で両方を呼んでいたので、呼び出し側は「`$label`に追加しました」の形で
+/// 文を組んでいた。**文の組み立てもここに寄せる**（「投稿を保存に追加しました」に
+/// ならないように）。
+///
+/// 「投稿」はモロヘイヤの投稿の呼び名に従う（キュアスタ！では「キュア！を保存」・
+/// フォークが ja の「投稿」を置き換えるのと同じ）。
+class BookmarkLabels {
+  const BookmarkLabels._({
+    required this.action,
+    required this.list,
+    required this.added,
+    required this.remove,
+    required this.removed,
+  });
+
+  /// [adapter] の文脈での呼び名。[postLabel] は [postLabelFrom] の値。
+  factory BookmarkLabels.from(Object? adapter, {String postLabel = '投稿'}) =>
+      adapter is ReactionSupport
+      ? const BookmarkLabels._(
+          action: 'お気に入り',
+          list: 'お気に入り',
+          added: 'お気に入りに追加しました',
+          remove: 'お気に入りを解除',
+          removed: 'お気に入りを解除しました',
+        )
+      : BookmarkLabels._(
+          action: '$postLabelを保存',
+          list: '保存した$postLabel',
+          added: '保存しました',
+          remove: '保存を解除',
+          removed: '保存を解除しました',
+        );
+
+  /// 投稿のメニューの項目（「投稿を保存」/「お気に入り」）。
+  final String action;
+
+  /// 一覧の見出し（「保存した投稿」/「お気に入り」）。
+  final String list;
+
+  /// 入れたあとの通知。
+  final String added;
+
+  /// 外す項目。
+  final String remove;
+
+  /// 外したあとの通知。
+  final String removed;
+}
 
 /// 投稿の呼称（例: キュアスタ！の「キュア！」）。
 String postLabelFrom(MulukhiyaService? mulukhiya) =>
