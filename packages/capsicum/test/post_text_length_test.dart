@@ -104,6 +104,16 @@ void main() {
       expect(mastodon('https://example.com/a【告知】'), 27);
     });
 
+    // #1436: 開いていない閉じ括弧は、末尾でなくても URL を終える（UTS #58）。
+    test('⚠ 開いていない閉じ括弧の後ろに文字が続いても URL を打ち切る', () {
+      // '(' (1) + URL (23) + ')を見て' (4)
+      expect(mastodon('(https://example.com/a)を見て'), 28);
+      // '[' (1) + URL (23) + ']です' (3)
+      expect(mastodon('[https://example.com/a]です'), 27);
+      // ⚠ URL の中で開いた括弧は対になれば URL の一部
+      expect(mastodon('https://ja.wikipedia.org/wiki/(x)を見て'), 23);
+    });
+
     test('かな・漢字と「・」は URL を打ち切らない（5.0 でもつながる）', () {
       expect(mastodon('https://ja.wikipedia.org/wiki/プリキュア'), 23);
       expect(mastodon('https://example.com/a・b'), 23);

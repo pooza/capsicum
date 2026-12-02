@@ -125,6 +125,37 @@ final _mentionPattern = RegExp(
   unicode: true,
 );
 
+/// 対になる開き括弧の無い閉じ括弧で URL を打ち切る (#1436)。
+///
+/// Mastodon 5.0 の切り出し（UTS #58・`uts58` の `skip_component`）は、開いて
+/// いない閉じ括弧が来たところで URL を終える。**末尾でなくても**終える ——
+/// `(https://example.com/a)を見て` の URL は `https://example.com/a` で、
+/// `)を見て` は普通に数える。以前の capsicum は末尾の閉じ括弧しか外しておらず、
+/// 空白までを丸ごと 23 文字に縮めて**少なく数えていた**。
+///
+/// ⚠ 括弧の対は**途中のどこで開いたか**で見る（`wiki/(x)` は URL の一部）。
+String _cutAtUnbalancedCloser(String url) {
+  const opening = {')': '(', ']': '[', '}': '{'};
+  final pathStart = url.indexOf('/', url.indexOf('://') + 3);
+  if (pathStart < 0) return url;
+  final stack = <String>[];
+  for (var i = pathStart; i < url.length; i++) {
+    final ch = url[i];
+    if (opening.containsValue(ch)) {
+      stack.add(ch);
+      continue;
+    }
+    final open = opening[ch];
+    if (open == null) continue;
+    if (stack.isNotEmpty && stack.last == open) {
+      stack.removeLast();
+    } else {
+      return url.substring(0, i);
+    }
+  }
+  return url;
+}
+
 /// 末尾に句読点や閉じ括弧が食い込んだぶんを URL から外す。
 ///
 /// `https://example.com/a。` の `。`、`(https://example.com/a)` の `)` は URL の
@@ -192,7 +223,7 @@ String countableText(String text) {
 
   final entities = <_Entity>[];
   for (final match in _urlPattern.allMatches(text)) {
-    final url = _withoutTrailingPunctuation(match[0]!);
+    final url = _withoutTrailingPunctuation(_cutAtUnbalancedCloser(match[0]!));
     if (url.isEmpty) continue;
     if (!_hasMastodonTld(url)) continue;
     entities.add(
