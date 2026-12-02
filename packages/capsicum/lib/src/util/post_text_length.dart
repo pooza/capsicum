@@ -89,6 +89,12 @@ final _urlPlaceholder = 'x' * kUrlPlaceholderLength;
 /// - ラベルは英数字で始まり英数字で終わる。途中の `-` は可。`_` を途中に
 ///   持てるのは**サブドメインだけ**で、TLD の直前のラベルには持てない
 ///   （`valid_subdomain` / `valid_domain_name`）
+///
+/// ⚠ **全角の句読点・括弧で URL を打ち切る** (#1436)。Mastodon 5.0 の切り出し
+/// （UTS #58）は「、」などを後ろに文字が続けば URL の一部として扱うが、フォーク
+/// （pooza/mastodon#1024）で打ち切るよう直した。以前の capsicum は末尾の句読点
+/// しか外しておらず、`https://example.com/a、次の文` を丸ごと 23 文字に縮めて
+/// **少なく数えていた**。
 final _urlPattern = RegExp(
   r'(?<![a-z0-9@＠$#＃])'
   r'https?://'
@@ -96,7 +102,13 @@ final _urlPattern = RegExp(
   r'(?:(?:[\p{L}\p{N}](?:-|[\p{L}\p{N}])*)?[\p{L}\p{N}]\.)'
   r'(?:xn--[a-z0-9]+|[\p{L}\p{N}]+)'
   r'(?::\d+)?'
-  r'(?:[/?#][^\s<>"「」『』（）【】]*)?',
+  // 全角の句読点・括弧（#1436）。フォークの `Extractor` の
+  // `CJK_URL_TERMINATORS` と同じ範囲。かな・漢字と「・」は含まない。⚠ 見えない
+  // 文字をソースに置かないよう、範囲は escape で書く。
+  r'(?:[/?#][^\s<>"'
+  r'\u{3000}-\u{3004}\u{3008}-\u{3011}\u{3014}-\u{301F}'
+  r'\u{FF01}-\u{FF0F}\u{FF1A}-\u{FF20}\u{FF3B}-\u{FF40}\u{FF5B}-\u{FF64}'
+  r']*)?',
   unicode: true,
   caseSensitive: false,
 );
