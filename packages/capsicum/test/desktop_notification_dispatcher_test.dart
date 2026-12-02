@@ -129,6 +129,14 @@ class _CountingAnnouncementNotifier extends AnnouncementNotifier {
 /// すべてのお知らせ (#1347) を取り直した回数。
 int _unifiedBuilds = 0;
 
+class _CountingUnifiedAnnouncementNotifier extends UnifiedAnnouncementNotifier {
+  @override
+  Future<UnifiedAnnouncementState> build() async {
+    _unifiedBuilds++;
+    return const UnifiedAnnouncementState();
+  }
+}
+
 /// listener 発火とストリーム配信のためにマイクロタスクを 1 巡させる。
 Future<void> _settle() => Future<void>.delayed(Duration.zero);
 
@@ -149,10 +157,9 @@ void main() {
         accountManagerProvider.overrideWith(_TestAccountNotifier.new),
         notificationDedupChannelProvider.overrideWithValue(dedupChannel),
         announcementProvider.overrideWith(_CountingAnnouncementNotifier.new),
-        unifiedAnnouncementProvider.overrideWith((ref) async {
-          _unifiedBuilds++;
-          return const UnifiedAnnouncementState();
-        }),
+        unifiedAnnouncementProvider.overrideWith(
+          _CountingUnifiedAnnouncementNotifier.new,
+        ),
       ],
     );
     notifier =

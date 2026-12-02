@@ -2,6 +2,7 @@ import 'package:capsicum_core/capsicum_core.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../model/account.dart';
 import '../../provider/account_manager_provider.dart';
 import '../../provider/preferences_provider.dart';
 import 'emoji_picker.dart';
@@ -29,14 +30,19 @@ typedef ReactionPickerGuard =
 ///
 /// [target] を渡すと、**受付条件で使えないカスタム絵文字を無効化**する (#1081)。
 /// ⚠ お知らせ・メッセージは投稿ではないので渡さない（受付条件を持たない）。
+///
+/// [account] を渡すと、現在のアカウントではなくそのアカウントの絵文字を出す
+/// (#1418)。⚠ アカウントをまたぐ画面（すべてのお知らせ）では、付ける先の
+/// サーバーの絵文字でないと付けられない。
 Future<void> showReactionPickerSheet({
   required BuildContext context,
   required WidgetRef ref,
   required ValueChanged<String> onSelected,
   ReactionPickerGuard? canReact,
   Post? target,
+  Account? account,
 }) async {
-  final account = ref.read(currentAccountProvider);
+  account ??= ref.read(currentAccountProvider);
   final adapter = account?.adapter;
   if (account == null || adapter == null) return;
   final guard = canReact ?? (a) => a is ReactionSupport;

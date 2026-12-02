@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../provider/account_manager_provider.dart';
 import '../../provider/announcement_provider.dart';
 import '../../provider/server_config_provider.dart';
 import '../../provider/unified_announcement_provider.dart';
@@ -12,6 +13,7 @@ import '../widget/announcement_tile.dart';
 import '../widget/bottom_safe_area.dart';
 import '../widget/retry_error_view.dart';
 import '../widget/server_badge.dart';
+import '../widget/unified_fetch_status_banner.dart';
 
 /// すべてのアカウントのお知らせ (#1347)。デッキのカラムの中身。
 class UnifiedAnnouncementView extends ConsumerWidget {
@@ -59,7 +61,11 @@ class UnifiedAnnouncementView extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final announcements = ref.watch(unifiedAnnouncementProvider);
     final themeColors = ref.watch(hostThemeColorProvider);
-    final theme = Theme.of(context);
+    // ⚠ アプリの現在のアカウント。カラムのスコープでは `currentAccountProvider` が
+    // そのカラムのアカウントに差し替わっているので、ルートの持ち主から読む。
+    final currentKey = ref.watch(
+      accountManagerProvider.select((s) => s.current?.key),
+    );
     return BottomSafeArea(
       child: announcements.when(
         loading: () => const Center(child: CircularProgressIndicator()),
@@ -72,18 +78,19 @@ class UnifiedAnnouncementView extends ConsumerWidget {
           onRefresh: () => ref.refresh(unifiedAnnouncementProvider.future),
           child: ListView(
             children: [
-              if (state.failedHosts.isNotEmpty)
-                Padding(
-                  padding: const EdgeInsets.all(12),
-                  child: Text(
-                    '取得できなかったサーバー: '
-                    '${state.failedHosts.map(serverDisplayName).join(" / ")}',
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: theme.colorScheme.error,
-                    ),
-                  ),
-                ),
-              if (state.items.isEmpty)
+              // 返ってきた順に出している間の取得状況 (#1419)。「すべての通知」と
+              // 同じもの。⚠ 失敗はサーバー単位（同じサーバーの 1 つが落ちれば、
+              // そのアカウント宛てのお知らせが欠けている）。
+              UnifiedFetchStatusBanner(
+                totalCount: state.totalAccounts,
+                settledCount: state.settledCount,
+                pendingNames: [
+                  for (final a in state.pendingAccounts) a.key.handle,
+                ],
+                failedNames: state.failedHosts.map(serverDisplayName).toList(),
+              ),
+              // ⚠ まだ待っているアカウントがある間は「ありません」と言わない。
+              if (state.isComplete && state.items.isEmpty)
                 const Padding(
                   padding: EdgeInsets.all(32),
                   child: Center(child: Text('お知らせはありません')),
@@ -101,13 +108,28 @@ class UnifiedAnnouncementView extends ConsumerWidget {
                     ),
                   ),
                 ),
-                AnnouncementTile(
-                  announcement: item.announcement,
-                  host: item.host,
-                  showReactions: false,
-                  onDismiss: item.announcement.read
-                      ? null
-                      : () => _dismiss(context, ref, item),
+                Builder(
+                  builder: (context) {
+                    // リアクションは、そのサーバーの代表のアカウントで見せて
+                    // 付け外しする (#1418)。
+                    final account = item.reactionAccount(currentKey);
+                    return AnnouncementTile(
+                      announcement: item.announcementFor(account),
+                      host: item.host,
+                      reactionAccount: account,
+                      onToggleReaction: (name, {required add}) => ref
+                          .read(unifiedAnnouncementProvider.notifier)
+                          .toggleReaction(
+                            account,
+                            item.announcement.id,
+                            name,
+                            add: add,
+                          ),
+                      onDismiss: item.announcement.read
+                          ? null
+                          : () => _dismiss(context, ref, item),
+                    );
+                  },
                 ),
                 const Divider(height: 1),
               ],

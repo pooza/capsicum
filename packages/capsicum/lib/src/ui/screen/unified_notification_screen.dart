@@ -27,6 +27,7 @@ import '../widget/filter_notice_row.dart';
 import '../widget/notification_filter_button.dart';
 import '../widget/retry_error_view.dart';
 import '../widget/server_badge.dart';
+import '../widget/unified_fetch_status_banner.dart';
 import '../widget/user_avatar.dart';
 
 class UnifiedNotificationScreen extends ConsumerWidget {
@@ -72,7 +73,12 @@ class UnifiedNotificationScreen extends ConsumerWidget {
         // 取得状況バナー（#862 B）を常に最上部に置き、逐次描画（#862 A）で
         // 差し込まれる通知リストをその下に並べる。バナーは pending / failed が
         // 無くなれば自動的に畳まれる。
-        final banner = _UnifiedStatusBanner(state: data);
+        final banner = UnifiedFetchStatusBanner(
+          totalCount: data.totalAccounts,
+          settledCount: data.settledCount,
+          pendingNames: [for (final a in data.pendingAccounts) a.key.handle],
+          failedNames: [for (final a in data.failedAccounts) a.key.handle],
+        );
         final Widget listArea;
         if (data.isComplete &&
             data.items.isEmpty &&
@@ -502,84 +508,5 @@ class _UnifiedNotificationTileState
       postLabel: widget.postLabel,
     );
     return (display.icon, display.label);
-  }
-}
-
-/// 「すべての通知」の取得状況バナー (#862 B)。リスト最上部に置き、逐次描画
-/// （#862 A）で「まだ来ていないサーバー」「取得に失敗したサーバー」を可視化する。
-/// 従来は失敗表示がリスト最下部の footer にあり、最大 100 件スクロールしないと
-/// 見えなかった。pending も failed も無ければ何も描画しない（畳まれる）。
-class _UnifiedStatusBanner extends StatelessWidget {
-  final UnifiedNotificationState state;
-
-  const _UnifiedStatusBanner({required this.state});
-
-  static String _acct(Account a) => a.key.handle;
-
-  @override
-  Widget build(BuildContext context) {
-    final hasPending = state.pendingAccounts.isNotEmpty;
-    final hasFailed = state.failedAccounts.isNotEmpty;
-    if (!hasPending && !hasFailed) return const SizedBox.shrink();
-
-    final theme = Theme.of(context);
-    final rows = <Widget>[];
-
-    if (hasPending) {
-      final names = state.pendingAccounts.map(_acct).join(', ');
-      rows.add(
-        Row(
-          crossAxisAlignment: CrossAxisAlignment.center,
-          children: [
-            const SizedBox(
-              width: 14,
-              height: 14,
-              child: CircularProgressIndicator(strokeWidth: 2),
-            ),
-            const SizedBox(width: 8),
-            Expanded(
-              child: Text(
-                '${state.totalAccounts} 件中 ${state.settledCount} 件を取得しました'
-                ' · $names を待っています',
-                style: theme.textTheme.bodySmall,
-              ),
-            ),
-          ],
-        ),
-      );
-    }
-
-    if (hasFailed) {
-      if (hasPending) rows.add(const SizedBox(height: 6));
-      final names = state.failedAccounts.map(_acct).join(', ');
-      rows.add(
-        Row(
-          crossAxisAlignment: CrossAxisAlignment.center,
-          children: [
-            Icon(Icons.error_outline, size: 14, color: theme.colorScheme.error),
-            const SizedBox(width: 8),
-            Expanded(
-              child: Text(
-                '$names は取得に失敗しました',
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: theme.colorScheme.error,
-                ),
-              ),
-            ),
-          ],
-        ),
-      );
-    }
-
-    return Container(
-      width: double.infinity,
-      color: theme.colorScheme.surfaceContainerHighest,
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: rows,
-      ),
-    );
   }
 }

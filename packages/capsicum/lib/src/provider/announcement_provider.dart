@@ -135,7 +135,11 @@ class AnnouncementNotifier extends AutoDisposeAsyncNotifier<AnnouncementState> {
 
     // 楽観更新: 対象お知らせのリアクションを付け外しする。
     final optimistic = original
-        .map((a) => a.id == id ? _applyToggle(a, name, add: add) : a)
+        .map(
+          (a) => a.id == id
+              ? applyAnnouncementReactionToggle(a, name, add: add)
+              : a,
+        )
         .toList();
     state = AsyncData(current.copyWith(announcements: optimistic));
 
@@ -198,34 +202,38 @@ class AnnouncementNotifier extends AutoDisposeAsyncNotifier<AnnouncementState> {
       rethrow;
     }
   }
+}
 
-  /// 単一お知らせに [name] のリアクションを楽観的に付け外しする。既存チップは
-  /// 件数と `me` を増減し、新規は末尾に追加、0 件になったら除去する。新規カスタム
-  /// 絵文字の url は reconcile まで不明なため null（その間は shortcode をテキスト
-  /// 表示）。
-  Announcement _applyToggle(Announcement a, String name, {required bool add}) {
-    final reactions = [...a.reactions];
-    final idx = reactions.indexWhere((r) => r.name == name);
-    if (add) {
-      if (idx >= 0) {
-        final r = reactions[idx];
-        if (r.me) return a; // 既に付けている（多重付与しない）。
-        reactions[idx] = r.copyWith(count: r.count + 1, me: true);
-      } else {
-        reactions.add(AnnouncementReaction(name: name, count: 1, me: true));
-      }
-    } else {
-      if (idx < 0) return a;
+/// 単一お知らせに [name] のリアクションを楽観的に付け外しする。既存チップは
+/// 件数と `me` を増減し、新規は末尾に追加、0 件になったら除去する。新規カスタム
+/// 絵文字の url は reconcile まで不明なため null（その間は shortcode をテキスト
+/// 表示）。
+Announcement applyAnnouncementReactionToggle(
+  Announcement a,
+  String name, {
+  required bool add,
+}) {
+  final reactions = [...a.reactions];
+  final idx = reactions.indexWhere((r) => r.name == name);
+  if (add) {
+    if (idx >= 0) {
       final r = reactions[idx];
-      if (!r.me) return a; // 付けていないものは外せない。
-      if (r.count <= 1) {
-        reactions.removeAt(idx);
-      } else {
-        reactions[idx] = r.copyWith(count: r.count - 1, me: false);
-      }
+      if (r.me) return a; // 既に付けている（多重付与しない）。
+      reactions[idx] = r.copyWith(count: r.count + 1, me: true);
+    } else {
+      reactions.add(AnnouncementReaction(name: name, count: 1, me: true));
     }
-    return a.copyWith(reactions: reactions);
+  } else {
+    if (idx < 0) return a;
+    final r = reactions[idx];
+    if (!r.me) return a; // 付けていないものは外せない。
+    if (r.count <= 1) {
+      reactions.removeAt(idx);
+    } else {
+      reactions[idx] = r.copyWith(count: r.count - 1, me: false);
+    }
   }
+  return a.copyWith(reactions: reactions);
 }
 
 final announcementProvider =
