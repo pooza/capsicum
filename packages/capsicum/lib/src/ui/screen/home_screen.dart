@@ -25,7 +25,6 @@ import '../../provider/update_check_provider.dart';
 import '../../service/foreground_ticker.dart';
 import '../../service/secure_storage_health.dart';
 import '../../service/update_checker.dart';
-import '../../url_helper.dart';
 import '../../util/startup_trace.dart';
 import '../util/deck_navigation.dart';
 import '../util/deck_notification_fallback.dart';
@@ -734,24 +733,35 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
       }
     });
 
-    // 直配チャネル (Linux AppImage / Windows 自己署名 MSIX) の新版検知を
-    // SnackBar で控えめに通知し、Release ページへの導線を出す (#641)。
+    // 新しい版を SnackBar で控えめに知らせ、リリースのページ / ストアへの導線を
+    // 出す（直配の Linux は #641、ストア版の Windows / Android は #1416）。
     // FutureProvider が AsyncLoading → AsyncData(UpdateInfo) に遷移した
-    // タイミングを拾うので、起動時に 1 回だけ出る。ストアビルド (= dart-
-    // define DIRECT_CHANNEL 未指定) や設定 OFF では provider が `null`
-    // を即返すため何も起きない。
+    // タイミングを拾うので、起動時に 1 回だけ出る。確かめられないビルドや
+    // 設定 OFF では provider が `null` を即返すため何も起きない。
     ref.listen<AsyncValue<UpdateInfo?>>(updateCheckProvider, (prev, next) {
       final info = next.valueOrNull;
       if (info == null) return;
-      if (prev?.valueOrNull?.latestVersion == info.latestVersion) return;
+      if (prev?.valueOrNull?.message == info.message) return;
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
+      final messenger = ScaffoldMessenger.of(context);
+      messenger.showSnackBar(
         SnackBar(
-          content: Text('新しいバージョン v${info.latestVersion} があります'),
+          content: Text(info.message),
           duration: const Duration(seconds: 8),
           action: SnackBarAction(
-            label: 'リリースページ',
-            onPressed: () => launchUrlSafely(info.releaseUrl),
+            label: info.actionLabel,
+            // 開けなかったら知らせる（#1267 の決まり・押して無反応にしない）。
+            onPressed: () async {
+              var opened = false;
+              try {
+                opened = await openUpdatePage(info.url);
+              } catch (_) {}
+              if (!opened) {
+                messenger.showSnackBar(
+                  const SnackBar(content: Text('ページを開けませんでした')),
+                );
+              }
+            },
           ),
         ),
       );

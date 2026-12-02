@@ -1,6 +1,8 @@
 package net.shrieker.capsicum
 
 import android.content.Intent
+import com.google.android.play.core.appupdate.AppUpdateManagerFactory
+import com.google.android.play.core.install.model.UpdateAvailability
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
@@ -10,6 +12,9 @@ class MainActivity : FlutterActivity() {
 
     /** #1108: OAuth の認可待ちのあいだ凍結されないようにする keep-alive の口。 */
     private val oauthKeepAliveChannel = "net.shrieker.capsicum/oauth_keepalive"
+
+    /** #1416: Play にこのアプリの更新があるかを返す口。 */
+    private val storeUpdateChannel = "net.shrieker.capsicum/store_update"
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -52,6 +57,48 @@ class MainActivity : FlutterActivity() {
                     result.success(null)
                 }
                 else -> result.notImplemented()
+            }
+        }
+        MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            storeUpdateChannel,
+        ).setMethodCallHandler { call, result ->
+            if (call.method != "checkAppUpdate") {
+                result.notImplemented()
+                return@setMethodCallHandler
+            }
+            // ⚠ Play 以外から入れた版・debug ビルドでは失敗で返る。どれも
+            // 「更新なし」として返す（Dart 側は黙って出さない）。
+            try {
+                AppUpdateManagerFactory.create(this).appUpdateInfo
+                    .addOnSuccessListener { info ->
+                        result.success(
+                            mapOf(
+                                "available" to (
+                                    info.updateAvailability() ==
+                                        UpdateAvailability.UPDATE_AVAILABLE
+                                    ),
+                                "stage" to "ok",
+                            ),
+                        )
+                    }
+                    .addOnFailureListener { e ->
+                        result.success(
+                            mapOf(
+                                "available" to false,
+                                "stage" to "failure",
+                                "error" to e.javaClass.simpleName,
+                            ),
+                        )
+                    }
+            } catch (e: Exception) {
+                result.success(
+                    mapOf(
+                        "available" to false,
+                        "stage" to "exception",
+                        "error" to e.javaClass.simpleName,
+                    ),
+                )
             }
         }
     }

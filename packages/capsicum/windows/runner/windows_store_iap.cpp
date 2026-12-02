@@ -191,3 +191,39 @@ flutter::EncodableValue ReportStoreConsumable(const std::string& store_id) {
   return flutter::EncodableValue(
       StatusMap(static_cast<int32_t>(result.Status())));
 }
+
+flutter::EncodableValue CheckStoreAppUpdate(HWND hwnd) {
+  auto outcome = [](bool available, const char* stage, int32_t hresult) {
+    flutter::EncodableMap out;
+    out[flutter::EncodableValue("available")] =
+        flutter::EncodableValue(available);
+    out[flutter::EncodableValue("stage")] = flutter::EncodableValue(stage);
+    out[flutter::EncodableValue("hresult")] = flutter::EncodableValue(hresult);
+    return flutter::EncodableValue(out);
+  };
+
+  try {
+    StoreContext context = StoreContext::GetDefault();
+    if (!context) {
+      return outcome(false, "no_context", 0);
+    }
+    // 問い合わせと同じく、ウィンドウを結び付けておく (QueryStoreProducts の注記)。
+    if (hwnd) {
+      if (auto init = context.try_as<::IInitializeWithWindow>()) {
+        init->Initialize(hwnd);
+      }
+    }
+    // 🔴 無期限に待たない (QueryStoreProducts と同じ上限)。
+    auto operation = context.GetAppAndOptionalStorePackageUpdatesAsync();
+    if (operation.wait_for(kQueryTimeout) == AsyncStatus::Started) {
+      operation.Cancel();
+      return outcome(false, "timeout", 0);
+    }
+    auto updates = operation.GetResults();
+    return outcome(updates.Size() > 0, "ok", 0);
+  } catch (const winrt::hresult_error& e) {
+    return outcome(false, "exception", static_cast<int32_t>(e.code()));
+  } catch (...) {
+    return outcome(false, "exception", 0);
+  }
+}

@@ -28,7 +28,6 @@ const _remaining = <String, int>{
   'lib/src/ui/screen/compose_screen.dart': 1,
   'lib/src/ui/screen/eula_screen.dart': 2,
   'lib/src/ui/screen/flash_view_screen.dart': 1,
-  'lib/src/ui/screen/home_screen.dart': 1,
   'lib/src/ui/screen/login_screen.dart': 1,
   'lib/src/ui/screen/media_catalog_screen.dart': 1,
   'lib/src/ui/screen/profile_screen.dart': 1,
@@ -107,7 +106,7 @@ void main() {
     );
     expect(
       found.values.fold<int>(0, (a, b) => a + b),
-      18,
+      17,
       reason: '残りの総数。直したぶんだけ、ここも減らす',
     );
   });

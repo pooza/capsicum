@@ -52,4 +52,15 @@ flutter::EncodableValue RequestStorePurchase(HWND hwnd,
 // ServerError=3)。
 flutter::EncodableValue ReportStoreConsumable(const std::string& store_id);
 
+// Store がこの端末に出せるアプリの更新があるかを返す (#1416)。
+// GetAppAndOptionalStorePackageUpdatesAsync を叩く。Store 以外から入れた版
+// (自前で配った MSIX・手元の exe) では Store が取れず、更新なしになる。
+//
+// 戻り値は flutter::EncodableMap:
+//   - "available" : bool  更新があるか
+//   - "stage"     : string  "ok" / "no_context" / "timeout" / "exception"
+//   - "hresult"   : int  exception のときの HRESULT (他は 0)
+// ⚠ 例外は外へ投げない。取れなければ available=false。
+flutter::EncodableValue CheckStoreAppUpdate(HWND hwnd);
+
 #endif  // RUNNER_WINDOWS_STORE_IAP_H_

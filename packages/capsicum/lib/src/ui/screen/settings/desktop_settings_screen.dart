@@ -6,6 +6,7 @@ import 'package:window_manager/window_manager.dart';
 
 import '../../../platform/platform_info.dart';
 import '../../../provider/preferences_provider.dart';
+import '../../../provider/update_check_provider.dart';
 import '../../../service/launch_at_login_service.dart';
 import '../../../service/resident_mode_service.dart';
 import '../../../service/update_checker.dart';
@@ -79,14 +80,16 @@ class DesktopSettingsScreen extends ConsumerWidget {
               onChanged: (value) =>
                   ref.read(launchAtLoginProvider.notifier).setEnabled(value),
             ),
-          // 直配チャネル (Linux AppImage / Windows 自己署名 MSIX 直配) のみ
-          // 意味がある設定 (#641)。ストア配布ビルドでは
-          // [kIsDirectChannelBuild] が false なので、設定エントリ自体を隠す。
-          if (kIsDirectChannelBuild)
+          // 新しい版を確かめられるビルドだけ（直配の Linux は GitHub Releases・
+          // #641、ストア版の Windows は Microsoft Store・#1416）。macOS は
+          // 確かめないので出さない（#1417）。
+          if (updateCheckSupported)
             SwitchListTile(
               title: const Text('起動時に新しいバージョンを確認'),
-              subtitle: const Text(
-                'GitHub Releases の最新版を確認し、新しいバージョンがあれば通知します',
+              subtitle: Text(
+                kIsDirectChannelBuild
+                    ? 'GitHub Releases の最新版を確認し、新しいバージョンがあれば通知します'
+                    : 'Microsoft Store に新しい版があれば通知します',
               ),
               value: ref.watch(updateCheckEnabledProvider),
               onChanged: (value) => ref
