@@ -4,7 +4,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../model/deck_column.dart';
 import '../../provider/account_manager_provider.dart';
-import '../../provider/list_provider.dart';
 import '../../provider/server_config_provider.dart';
 import '../util/deck_close_unlocked.dart';
 import '../util/deck_tabs.dart';
@@ -146,10 +145,11 @@ class _DeckColumnStripState extends ConsumerState<DeckColumnStrip> {
 
   Widget _buildItems(ThemeData theme, Map<String, Color> hostColors) {
     final accountState = ref.watch(accountManagerProvider);
-    // ⚠ リストのカラムが無ければ一覧を取りに行かない。
-    final lists = widget.columns.any((c) => c.tab is ListTab)
-        ? ref.watch(listsProvider).valueOrNull ?? const <PostList>[]
-        : const <PostList>[];
+    // ⚠ リストのカラムが無ければ一覧を取りに行かない（条件は芯に寄せる）。
+    final lists = watchListsForLabels(
+      ref,
+      hasListTab: widget.columns.any((c) => c.tab is ListTab),
+    );
     return ListView.builder(
       controller: _scrollController,
       scrollDirection: Axis.horizontal,
@@ -167,8 +167,9 @@ class _DeckColumnStripState extends ConsumerState<DeckColumnStrip> {
         final foreground = spansAccounts
             ? theme.colorScheme.onSurface
             : foregroundOnHostColor(background);
-        // ⚠ 見出しと同じく、そのカラムのアカウントのスコープでラベルを引く
-        // （リスト名・チャンネル名・呼称の設定がアカウントごとに違う）。
+        // ⚠ ここは**ルートのスコープ**（現在のアカウント）。種別はそのカラムの
+        // アカウントのアダプタで決めるが、リスト名・チャンネル名・呼称の設定は
+        // 現在のアカウントのもので引く（`deckColumnMenuLabel` の doc）。
         return Tooltip(
           message: deckColumnMenuLabel(ref, column, accountState, lists),
           child: Semantics(

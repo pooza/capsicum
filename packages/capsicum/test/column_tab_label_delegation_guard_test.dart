@@ -74,6 +74,16 @@ void main() {
       );
     });
 
+    test('⚠ 文字列の中にあるだけなら当てない', () {
+      expect(
+        selfBuiltColumnLabel('''
+  debugPrint('tabLabel(ref, tab, isMastodon, adapter, lists) は使わない');
+  final label = columnTabLabelInScope(ref, tab);
+'''),
+        isEmpty,
+      );
+    });
+
     test('芯の名前の一部として出る tabLabel には当てない', () {
       expect(selfBuiltColumnLabel('columnTabLabel(ref, tab, a, l);'), isEmpty);
     });
@@ -102,6 +112,19 @@ String after() => tabLabel(ref, t, true, a, l);
       expect(selfBuiltColumnLabel(body), isEmpty);
     });
 
+    test('⚠ 文字列の中の括弧で本体の終わりを取り違えない', () {
+      const source = '''
+String target() {
+  final s = '}';
+  return columnTabLabel(ref, t, a, l);
+}
+String after() => tabLabel(ref, t, true, a, l);
+''';
+      final body = functionBody(source, 'String target(')!;
+      expect(body, contains('columnTabLabel('));
+      expect(body, isNot(contains('after')));
+    });
+
     test('見る関数が無ければ null（走査の空振りを緑にしない）', () {
       expect(functionBody('void x() {}', 'String target('), isNull);
     });
@@ -125,29 +148,10 @@ String after() => tabLabel(ref, t, true, a, l);
   }
 }
 
-/// [head]（`String name(` の形）で始まる関数の本体（`{` から対応する `}` まで）。
-/// コメントは落としてから数える。見つからなければ null。
-String? functionBody(String source, String head) {
-  final masked = maskComments(source);
-  final start = masked.indexOf(head);
-  if (start < 0) return null;
-  final open = masked.indexOf('{', start);
-  if (open < 0) return null;
-  var depth = 0;
-  for (var i = open; i < masked.length; i++) {
-    final c = masked[i];
-    if (c == '{') depth++;
-    if (c == '}') {
-      depth--;
-      if (depth == 0) return masked.substring(open, i + 1);
-    }
-  }
-  return null;
-}
-
-/// カラムのラベルを自前で組んでいる形を返す。コメントは落として見る。
+/// カラムのラベルを自前で組んでいる形を返す。コメントと文字列は潰して見る
+/// （説明文やログの中に書いた `tabLabel(` を当てない・#1428）。
 List<String> selfBuiltColumnLabel(String source) {
-  final masked = maskComments(source);
+  final masked = maskStrings(maskComments(source));
   return [
     if (RegExp(r'(?<![A-Za-z_])tabLabel\(').hasMatch(masked)) 'tabLabel(',
     if (masked.contains('supportedTimelines.contains(TimelineType.social)'))

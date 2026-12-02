@@ -68,12 +68,28 @@ String columnTabLabel(
 ///
 /// リスト名はキーに持たない（決定済み事項 4）ので、実行時に一覧から引く。
 /// ⚠ リスト以外のカラム・リストに対応しないアカウントで、一覧の取得を起こさない。
-String columnTabLabelInScope(WidgetRef ref, TabType tab) {
-  final adapter = ref.watch(currentAdapterProvider);
-  final lists = tab is ListTab && adapter is ListSupport
-      ? ref.watch(listsProvider).valueOrNull ?? const <PostList>[]
-      : const <PostList>[];
-  return columnTabLabel(ref, tab, adapter, lists);
+String columnTabLabelInScope(WidgetRef ref, TabType tab) => columnTabLabel(
+  ref,
+  tab,
+  ref.watch(currentAdapterProvider),
+  watchListsForLabels(ref, hasListTab: tab is ListTab),
+);
+
+/// ラベルに使うリストの一覧を、要るときだけ引く（#1420 → v2.15 のリリース前
+/// レビュー・#1428）。⚠ 見出し・帯・メニューバーの 3 か所がこれを通す（条件を
+/// それぞれで書くと揃わなくなる）。
+///
+/// - リストのタブ・カラムが無ければ引かない（[hasListTab]）
+/// - 周りのスコープのアカウントがリストに対応していなければ引かない
+///
+/// ⚠ 引くのは**周りのスコープの**一覧。ルートのスコープ（帯・メニューバー）では
+/// 現在のアカウントのもので、別のアカウントのリストのカラムは保存した名前で出る
+/// （`deckColumnMenuLabel` の doc）。
+List<PostList> watchListsForLabels(WidgetRef ref, {required bool hasListTab}) {
+  if (!hasListTab || ref.watch(currentAdapterProvider) is! ListSupport) {
+    return const <PostList>[];
+  }
+  return ref.watch(listsProvider).valueOrNull ?? const <PostList>[];
 }
 
 /// デッキ専用のカラム種別（[DeckOnlyTab]）の見出し・アイコン・取得 (#1148 / #1150)。

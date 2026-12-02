@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../provider/account_manager_provider.dart';
 import '../../provider/announcement_provider.dart';
+import '../../service/info_bot_follow_keeper.dart';
 import '../util/deck_navigation.dart';
 import '../util/op_error.dart';
 import '../widget/announcement_tile.dart';
@@ -15,13 +16,11 @@ import '../widget/retry_error_view.dart';
 final _infoBotUserProvider = FutureProvider.autoDispose<User?>((ref) async {
   final adapter = ref.watch(currentAdapterProvider);
   final acct = ref.watch(currentMulukhiyaProvider)?.infoBotAcct;
-  if (adapter == null || acct == null) return null;
+  if (adapter == null) return null;
+  final bot = InfoBotFollowKeeper.parseAcct(acct);
+  if (bot == null) return null;
 
-  final normalized = acct.startsWith('@') ? acct.substring(1) : acct;
-  final parts = normalized.split('@');
-  if (parts.length != 2) return null;
-
-  return adapter.getUser(parts[0], parts[1]);
+  return adapter.getUser(bot.username, bot.host);
 }, dependencies: [currentAdapterProvider, currentMulukhiyaProvider]);
 
 /// Standalone screen with AppBar.

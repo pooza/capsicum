@@ -77,7 +77,8 @@ class ClipManagementScreen extends ConsumerWidget {
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                         ),
-                  onTap: () => context.push('/clip/${clip.id}', extra: clip),
+                  onTap: () =>
+                      context.push('/clip/${clip.id}', extra: {'clip': clip}),
                   trailing: IconButton(
                     icon: const Icon(Icons.more_horiz),
                     tooltip: 'クリップの操作',

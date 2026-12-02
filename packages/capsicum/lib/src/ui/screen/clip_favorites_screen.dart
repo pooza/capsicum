@@ -74,12 +74,13 @@ class _FavoriteClipTile extends StatelessWidget {
     ].join(' · ');
     return ListTile(
       key: ValueKey('favorite-clip-${clip.id}'),
-      leading: const Icon(Icons.star_outline),
+      // ほかのクリップの一覧と同じアイコン（#1428）。お気に入りかは画面の題で分かる。
+      leading: const Icon(Icons.content_paste),
       title: Text(clip.name),
       subtitle: sub.isEmpty
           ? null
           : Text(sub, maxLines: 2, overflow: TextOverflow.ellipsis),
-      onTap: () => context.push('/clip/${clip.id}', extra: clip),
+      onTap: () => context.push('/clip/${clip.id}', extra: {'clip': clip}),
     );
   }
 }

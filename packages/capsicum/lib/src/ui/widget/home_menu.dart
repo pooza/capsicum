@@ -11,7 +11,6 @@ import '../../model/account.dart';
 import '../../model/deck_column.dart';
 import '../../provider/account_manager_provider.dart';
 import '../../provider/deck_provider.dart';
-import '../../provider/list_provider.dart';
 import '../../provider/platform_providers.dart';
 import '../../provider/preferences_provider.dart';
 import '../../provider/supporter_purchase_provider.dart';
@@ -75,7 +74,8 @@ class HomeNavItem {
 /// ⚠ **ここはルートのスコープ**（メニューバーは ShellRoute に常駐している）。
 /// 種別のラベルはそのカラムのアカウントのアダプタで決めるが、[allLists] と
 /// `tabLabel` が読む設定系 provider は**現在のアカウントのもの**になる。
-/// 別アカウントのリストのカラムは名前が引けず id になる —— 見出し（カラムの中は
+/// 別アカウントのリストのカラムは一覧から引けず、保存した名前（無ければ id）に
+/// なる —— 見出し（カラムの中は
 /// 正しいスコープ）とは食い違うが、**メニューの 1 行のために全アカウントのリストを
 /// 取りに行くほうが高い**ので、ここは割り切る。チャンネルも同じで、別アカウントの
 /// カラムは現在のアカウントのサーバーへ引きに行って見つからず、id になる (#1296)。
@@ -455,7 +455,6 @@ List<MenuSubmenuEntry> buildDesktopMenuModel(
   final visibleTabs = storageKey != null
       ? ref.watch(visibleTabsProvider(storageKey))
       : const <TabType>[];
-  final allLists = ref.watch(listsProvider).valueOrNull ?? const <PostList>[];
   final currentTab = ref.watch(selectedTabProvider);
   final hideLivecure = ref.watch(hideLivecureProvider);
   // 通知の絞り込みが効いているか (#1042)。メニューに ✓ を出すためだけに読む。
@@ -474,6 +473,14 @@ List<MenuSubmenuEntry> buildDesktopMenuModel(
   final deckColumns = inDeck
       ? ref.watch(deckColumnsProvider)
       : const <DeckColumn>[];
+  // 表示メニューのタブとデッキのカラムのラベル用。⚠ 引く条件は芯に寄せる
+  // （帯・見出しと揃える・#1428）。
+  final allLists = watchListsForLabels(
+    ref,
+    hasListTab:
+        visibleTabs.any((t) => t is ListTab) ||
+        deckColumns.any((c) => c.tab is ListTab),
+  );
   final focusedColumnId = ref.watch(deckFocusProvider).columnId;
   // ロックしていないカラムをまとめて閉じられるか (#1307)。
   final canCloseUnlocked = inDeck && canCloseUnlockedDeckColumns(ref);
@@ -1112,7 +1119,7 @@ Future<void> showClipList(BuildContext context, WidgetRef ref) async {
               dense: true,
               onTap: () {
                 Navigator.pop(context);
-                context.push('/clip/${clip.id}', extra: clip.name);
+                context.push('/clip/${clip.id}', extra: {'clip': clip});
               },
             ),
           if (clips.isEmpty)

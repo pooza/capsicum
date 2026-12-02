@@ -538,6 +538,22 @@ class AccountManagerNotifier extends Notifier<AccountManagerState> {
     final adapter = account.adapter;
     if (adapter is! TokenRevokeSupport) return;
     if (readded?.call() ?? false) return;
+    // ⚠ Mastodon（Akkoma を含む）の取り消しはクライアントの資格情報が要り、
+    // 無ければアダプタが黙って何もしない。古いアカウントで取り消しが一度も効いて
+    // いないかを見られるように残す（v2.15 のリリース前レビュー・#1428）。
+    if (account.key.type == BackendType.mastodon &&
+        account.clientSecret == null) {
+      Sentry.captureMessage(
+        'logout.revoke_skipped',
+        level: SentryLevel.warning,
+        withScope: (scope) {
+          scope.setTag('logout.op', 'revoke_skipped');
+          scope.setTag('host', account.key.host);
+          scope.setTag('backend', account.key.type.name);
+        },
+      );
+      return;
+    }
     try {
       await (adapter as TokenRevokeSupport).revokeOwnToken(
         account.userSecret,

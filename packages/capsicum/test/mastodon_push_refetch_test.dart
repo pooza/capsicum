@@ -6,6 +6,8 @@ import 'package:capsicum_core/capsicum_core.dart' show PushAlertCategory;
 import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:shared_preferences_platform_interface/in_memory_shared_preferences_async.dart';
+import 'package:shared_preferences_platform_interface/shared_preferences_async_platform_interface.dart';
 
 // #1426: 上流に古い購読が残っていて、古い鍵の 1 通が届いたときの引き直し。
 
@@ -27,7 +29,9 @@ Map<String, dynamic> _mention({
 
 void main() {
   setUp(() {
-    SharedPreferences.setMockInitialValues({});
+    // 控えは SharedPreferencesAsync に置く（#1428）。
+    SharedPreferencesAsyncPlatform.instance =
+        InMemorySharedPreferencesAsync.empty();
   });
 
   tearDown(() {
@@ -233,17 +237,10 @@ void main() {
       for (var i = 0; i < 10; i++) {
         await MastodonPushRefetch.noteShown('$i', 'a@example.com');
       }
-      final prefs = await SharedPreferences.getInstance();
-      expect(prefs.getStringList('capsicum_push_shown_ids_a@example.com'), [
-        '2',
-        '3',
-        '4',
-        '5',
-        '6',
-        '7',
-        '8',
-        '9',
-      ]);
+      final stored = await SharedPreferencesAsync().getStringList(
+        'capsicum_push_shown_ids_a@example.com',
+      );
+      expect(stored, ['2', '3', '4', '5', '6', '7', '8', '9']);
     });
   });
 

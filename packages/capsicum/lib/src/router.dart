@@ -711,21 +711,18 @@ final routerProvider = Provider<GoRouter>((ref) {
             path: '/clip/:id',
             builder: (context, state) {
               final id = state.pathParameters['id']!;
-              // 管理画面からはクリップそのもの、クイックチューザからは名前が来る
-              // (#1050)。
-              // ⚠ プロフィールのクリップの一覧からは `{'clip': NoteClip}` に開く側の
-              // スコープを載せて来る (#1377)。デッキの別アカウントのカラムから
-              // 開いたとき、クリップの id をそのアカウントのサーバーで引くため。
+              // ⚠ `extra` は `{'clip': NoteClip}` の 1 通り（v2.15 のリリース前
+              // レビュー・#1428。名前・クリップ・Map の 3 通りが混ざっていた）。
+              // プロフィールのクリップの一覧は、これに開く側のスコープを載せて
+              // 来る (#1377)。デッキの別アカウントのカラムから開いたとき、
+              // クリップの id をそのアカウントのサーバーで引くため。
               final extra = state.extra;
-              final carried = extra is Map ? extra['clip'] : null;
-              final named = carried ?? extra;
+              final clip = extra is Map ? extra['clip'] : null;
               return withExtraProviderScope(
                 extra,
                 ClipNotesScreen(
                   clipId: id,
-                  clipName: named is NoteClip
-                      ? named.name
-                      : (named is String ? named : null),
+                  clipName: clip is NoteClip ? clip.name : null,
                 ),
               );
             },

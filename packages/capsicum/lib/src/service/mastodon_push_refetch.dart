@@ -1,12 +1,16 @@
+import 'dart:io';
+
 import 'package:capsicum_backends/capsicum_backends.dart'
     show mastodonMutedAlertTypes;
 import 'package:capsicum_core/capsicum_core.dart' show PushAlertCategory;
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:shared_preferences_foundation/shared_preferences_foundation.dart';
 
 import '../ui/widget/content_parser.dart' show stripHtml;
 import 'account_storage.dart';
+import 'notification_label_cache.dart';
 import 'push_failure_recorder.dart';
 import 'push_message_dispatcher.dart' show DecryptedPushContent;
 import 'push_muted_alerts.dart';
@@ -235,12 +239,24 @@ class MastodonPushRefetch {
     );
   }
 
+  /// 控えの置き場。⚠ `SharedPreferencesAsync`（v2.15 のリリース前レビュー・
+  /// #1428）。古い形の `SharedPreferences` は isolate ごとに中身を写して持つので、
+  /// バックグラウンドの isolate が書いた控えを、前面の isolate が読めない
+  /// （逆も）。[PushFailureRecorder] / [NotificationLabelCache] と同じ置き場。
+  static SharedPreferencesAsync _prefs() => SharedPreferencesAsync(
+    options: Platform.isIOS || Platform.isMacOS
+        ? SharedPreferencesAsyncFoundationOptions(
+            suiteName: NotificationLabelCache.appGroupId,
+          )
+        : const SharedPreferencesOptions(),
+  );
+
   /// 通知を出した（または引き直しで使った）ことを控える。
   static Future<void> noteShown(String id, String account) async {
     try {
-      final prefs = await SharedPreferences.getInstance();
+      final prefs = _prefs();
       final key = '$_shownIdsPrefix$account';
-      final ids = List<String>.of(prefs.getStringList(key) ?? const [])
+      final ids = List<String>.of(await prefs.getStringList(key) ?? const [])
         ..remove(id)
         ..add(id);
       if (ids.length > shownIdsLimit) {
@@ -254,9 +270,8 @@ class MastodonPushRefetch {
 
   static Future<bool> _wasShown(String id, String account) async {
     try {
-      final prefs = await SharedPreferences.getInstance();
-      return prefs.getStringList('$_shownIdsPrefix$account')?.contains(id) ??
-          false;
+      final ids = await _prefs().getStringList('$_shownIdsPrefix$account');
+      return ids?.contains(id) ?? false;
     } catch (_) {
       return false;
     }
