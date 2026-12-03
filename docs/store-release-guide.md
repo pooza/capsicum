@@ -96,6 +96,7 @@ macOS ネイティブビルドは iOS と同じ Bundle ID `jp.co.b-shock.capsicu
 - 目的は App Store がすべて「アプリの機能」、Google Play の Sentry 分は「アプリの機能」と「分析」。トラッキングはどれもなし
 - Sentry は代わりに処理をする委託先なので、Play の「共有」に数えない。送信を止める設定が無いので「必須」
 - 利用者が自分で選んだ Mastodon / Misskey サーバーへ送るものは、開発者の「収集」に数えない
+- ストア版の「新しいバージョンがあるか」の問い合わせ（#1416・v2.16〜。Android は Play の `app-update`、Windows は Store の API）は、**ストア自身へ聞くだけで開発者は受け取らない**ので、申告もプライバシーポリシーも変えない（2026-12-03 pooza・v2.16 のリリース前レビュー）。Play が `app-update` で集めるもの（端末の情報・アプリの版）は Google の Data safety の表にある
 - アプリが作る識別子は、Play の「デバイスまたはその他の ID」には当たる（アプリ単位の ID を含む定義）が、Apple の「デバイス ID」（端末単位の ID）には当たらない
 - Sentry の 3 種類は Sentry Cocoa 自身のマニフェストにも同じ内容で入っている。アプリのマニフェストに書くのは重複だが、害はないので揃えて残す
 - 確かめるときは、Claude が Chrome で画面を読める（Play はウィザード最後の「プレビュー」→「すべて展開」で一覧になる）。App Store Connect はログインだけ pooza が行う
