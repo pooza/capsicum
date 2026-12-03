@@ -1,11 +1,34 @@
 import 'dart:math' as math;
 
+import 'package:capsicum_backends/capsicum_backends.dart'
+    show isAkkomaFamily, knownSoftwareName;
 import 'package:capsicum_core/capsicum_core.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../provider/account_manager_provider.dart';
 import '../../provider/preferences_provider.dart';
+
+/// 形状の設定が「自動」のとき、アイコンを丸にするか。
+///
+/// - 猫（`isCat`）と Misskey 系のアカウント（[ReactionSupport]）は丸（#371）。
+/// - Mastodon も丸（#1437）。5.0 の Web UI がアイコンを丸にしたのに合わせる。
+///   サーバーの版では分けない（capsicum はプリセットサーバーで使う前提のため）。
+/// - Akkoma / Pleroma は角丸のまま。ソフトウェア名が分からなければ Mastodon
+///   として扱う。
+/// - アカウントが無いとき（[adapter] が null）は角丸。
+@visibleForTesting
+bool isCircleAvatarByDefault({
+  required bool isCat,
+  required DecentralizedBackendAdapter? adapter,
+  required String? softwareName,
+}) {
+  if (isCat || adapter is ReactionSupport) return true;
+  if (adapter == null) return false;
+  // Akkoma 系は Mastodon の一種として同じアダプタで動くが、Web のアイコンは丸に
+  // していない（pooza が確認・#1437）。
+  return !isAkkomaFamily(softwareName);
+}
 
 class UserAvatar extends ConsumerWidget {
   final User user;
@@ -37,16 +60,21 @@ class UserAvatar extends ConsumerWidget {
     // 形状はユーザー設定 avatarShape (#372) で上書き可能。
     // - circle: 強制的に丸 (size/2)
     // - squircle: 強制的に角丸 (borderRadius)
-    // - auto: #371 の自動判定にフォールバック。Misskey 由来 (isCat または
-    //   ReactionSupport adapter) なら丸、それ以外は角丸。猫耳・アイコンデコの
-    //   座標計算は丸前提のため、squircle を選ぶと位置ずれが起きる仕様。
+    // - auto: [isCircleAvatarByDefault] に従う（#371 / #1437）。猫耳・アイコン
+    //   デコの座標計算は丸前提のため、squircle を選ぶと位置ずれが起きる仕様。
     final shape = ref.watch(avatarShapeProvider);
-    final adapter = ref.watch(currentAdapterProvider);
-    final isMisskeyUser = user.isCat || adapter is ReactionSupport;
+    final account = ref.watch(currentAccountProvider);
+    final circleByDefault = isCircleAvatarByDefault(
+      isCat: user.isCat,
+      adapter: account?.adapter,
+      softwareName: account == null
+          ? null
+          : knownSoftwareName(account.key.host),
+    );
     final effectiveBorderRadius = switch (shape) {
       AvatarShape.circle => size / 2,
       AvatarShape.squircle => borderRadius,
-      AvatarShape.auto => isMisskeyUser ? size / 2 : borderRadius,
+      AvatarShape.auto => circleByDefault ? size / 2 : borderRadius,
     };
 
     final avatar = ClipRRect(

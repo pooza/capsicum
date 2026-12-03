@@ -8,6 +8,7 @@ import '../../provider/channel_provider.dart';
 import '../../provider/hashtag_provider.dart';
 import '../../provider/list_provider.dart';
 import '../../provider/preferences_provider.dart';
+import '../../util/action_labels.dart';
 import '../util/timeline_type_label.dart';
 import 'hashtag_condition_dialog.dart';
 
@@ -399,7 +400,7 @@ class _TabManagementSheetState extends ConsumerState<TabManagementSheet> {
                     padding: const EdgeInsets.symmetric(horizontal: 16),
                     child: TextButton.icon(
                       icon: const Icon(Icons.edit_note, size: 18),
-                      label: const Text('リスト管理'),
+                      label: Text('${listLabelFrom(adapter)}管理'),
                       onPressed: () {
                         Navigator.pop(context);
                         context.push('/lists/manage');

@@ -9,6 +9,7 @@ import '../../provider/channel_provider.dart';
 import '../../provider/hashtag_provider.dart';
 import '../../provider/list_provider.dart';
 import '../../provider/preferences_provider.dart';
+import '../../util/action_labels.dart';
 import '../util/deck_close_unlocked.dart';
 import '../util/deck_tabs.dart';
 import 'emoji_text.dart';
@@ -550,7 +551,7 @@ class _DeckColumnCandidatesState extends ConsumerState<_DeckColumnCandidates> {
         for (final tab in _localCandidates()) _candidateTile(tab),
         if (adapter is ListSupport)
           ..._asyncCandidateSection<PostList>(
-            noun: 'リスト',
+            noun: listLabelFrom(adapter),
             async: ref.watch(listsProvider),
             toTab: (l) => ListTab(id: l.id, name: l.title),
             onRetry: () => ref.invalidate(listsProvider),

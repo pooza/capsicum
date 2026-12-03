@@ -1,10 +1,12 @@
 import 'package:capsicum_core/capsicum_core.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
+import 'package:sentry_flutter/sentry_flutter.dart';
 
 import '../model/account.dart';
 import '../util/exception_scrub.dart';
 import '../util/user_acct.dart';
+import 'sentry_op_failure.dart';
 
 /// お知らせボット（モロヘイヤの `info_bot`）のフォローを、capsicum の利用者に
 /// ついて保つ (#1402)。
@@ -31,7 +33,9 @@ class InfoBotFollowKeeper {
   static void resetForTesting() => _checked.clear();
 
   /// `@info@host` / `info@host` を (username, host) に分ける。読めなければ null。
-  @visibleForTesting
+  ///
+  /// ⚠ お知らせの画面（`announcement_screen.dart`）もこれを通す（#1428・
+  /// 分解を 2 か所に書いていて、あちらは空の要素を弾いていなかった）。
   static ({String username, String host})? parseAcct(String? acct) {
     if (acct == null) return null;
     final normalized = acct.startsWith('@') ? acct.substring(1) : acct;
@@ -98,10 +102,36 @@ class InfoBotFollowKeeper {
         follow: follow.followUser,
       );
       debugPrint('capsicum: info_bot follow: ${result.name}');
-    } catch (e) {
+      // ⚠ ボットが見つからないのは、モロヘイヤの設定（acct の取り違え）か
+      // ボットの削除。端末からは直せないので、現場で分かるように残す（#1428）。
+      if (result == InfoBotFollowResult.notFound) {
+        Sentry.captureMessage(
+          'info_bot.not_found',
+          level: SentryLevel.warning,
+          withScope: (scope) {
+            scope.setTag('info_bot.op', 'ensure_follow');
+            scope.setTag('host', account.key.host);
+            scope.setTag('backend', account.key.type.name);
+          },
+        );
+      }
+    } catch (e, st) {
       // ⚠ 失敗したら控えから外す。次の復元の再試行や再ログインで確かめ直せる。
       _checked.remove(key);
       debugLogException('capsicum: info_bot follow failed', e);
+      // フォローがずっと断られている状態が現場で分かるように残す（#1428）。
+      // ⚠ 1 アカウントにつき起動 1 回（控えで止まる）なので量は小さい。
+      // ⚠ 回線の失敗は送らない（#1246 と同じ・起動直後の揺れがアカウントの数だけ
+      // error になる。次の起動でまた試す）。v2.16 のレビュー。
+      if (!isConnectionLevelFailure(e)) {
+        reportOpFailure(
+          tagKey: 'info_bot.op',
+          operation: 'ensure_follow',
+          error: e,
+          stackTrace: st,
+          account: account,
+        );
+      }
     }
   }
 

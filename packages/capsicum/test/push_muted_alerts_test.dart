@@ -66,7 +66,7 @@ void main() {
 
   test('分類の名前は通知の一覧と同じ', () {
     expect(pushAlertCategoryLabel(PushAlertCategory.mention), 'メンション');
-    expect(pushAlertCategoryLabel(PushAlertCategory.favourite), 'お気に入り');
+    expect(pushAlertCategoryLabel(PushAlertCategory.favourite), 'いいね');
     expect(pushAlertCategoryLabel(PushAlertCategory.follow), 'フォロー・フォローリクエスト');
   });
 

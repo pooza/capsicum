@@ -389,7 +389,8 @@ class _NotificationTileState extends ConsumerState<NotificationTile> {
     final targetPost = post.reblog ?? post;
     final messenger = ScaffoldMessenger.of(context);
     final boostLabel = ref.read(reblogLabelProvider);
-    final bookmarkLabel = ref.read(bookmarkLabelProvider);
+    final favoriteLabel = ref.read(favouriteLabelProvider);
+    final bookmarkLabels = ref.read(bookmarkLabelsProvider);
 
     showModalBottomSheet(
       context: context,
@@ -428,7 +429,7 @@ class _NotificationTileState extends ConsumerState<NotificationTile> {
               if (adapter is FavoriteSupport)
                 ListTile(
                   leading: const Icon(Icons.star_outline),
-                  title: const Text('お気に入り'),
+                  title: Text(favoriteLabel),
                   onTap: () {
                     Navigator.pop(sheetContext);
                     _runAction(
@@ -436,7 +437,7 @@ class _NotificationTileState extends ConsumerState<NotificationTile> {
                       () => (adapter as FavoriteSupport).favoritePost(
                         targetPost.id,
                       ),
-                      'お気に入りに追加しました',
+                      '$favoriteLabelしました',
                     );
                   },
                 ),
@@ -510,7 +511,7 @@ class _NotificationTileState extends ConsumerState<NotificationTile> {
               if (adapter is BookmarkSupport)
                 ListTile(
                   leading: const Icon(Icons.bookmark_outline),
-                  title: Text(bookmarkLabel),
+                  title: Text(bookmarkLabels.action),
                   onTap: () {
                     Navigator.pop(sheetContext);
                     _runAction(
@@ -518,7 +519,7 @@ class _NotificationTileState extends ConsumerState<NotificationTile> {
                       () => (adapter as BookmarkSupport).bookmarkPost(
                         targetPost.id,
                       ),
-                      '$bookmarkLabelに追加しました',
+                      bookmarkLabels.added,
                     );
                   },
                 ),

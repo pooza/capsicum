@@ -120,7 +120,7 @@ void main() {
       ),
     );
     expect(find.text('あかね'), findsOneWidget);
-    expect(find.text(' ほか2人がお気に入り'), findsOneWidget);
+    expect(find.text(' ほか2人がいいね'), findsOneWidget);
   });
 
   testWidgets('束ねていない通知は従来どおり（人数を出さない）', (tester) async {
@@ -133,7 +133,7 @@ void main() {
         user: makeUser('あかね'),
       ),
     );
-    expect(find.text(' がお気に入り'), findsOneWidget);
+    expect(find.text(' がいいね'), findsOneWidget);
     expect(find.textContaining('ほか'), findsNothing);
   });
 

@@ -89,6 +89,9 @@ kotlin {
 
 dependencies {
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")
+    // Play にこのアプリの更新があるかを見る (#1416・In-App Updates)。
+    // ⚠ 更新の流れ（flexible / immediate）は使わず、有無を見てストアを開くだけ。
+    implementation("com.google.android.play:app-update:2.1.0")
 }
 
 flutter {

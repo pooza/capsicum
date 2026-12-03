@@ -84,6 +84,8 @@ class CursorPagedListView<T> extends ConsumerStatefulWidget {
     required this.debugLabel,
     required this.tagKey,
     this.enrich,
+    this.footer,
+    this.emptyPlaceholder,
   });
 
   final CursorPageFetcher<T> fetcher;
@@ -109,6 +111,13 @@ class CursorPagedListView<T> extends ConsumerStatefulWidget {
 
   /// 取得したページの加工。省略時は素通し。
   final CursorPageEnricher<T>? enrich;
+
+  /// 一覧を最後まで読んだあと、末尾に置く注記 (#1432)。空のときは出さない
+  /// （空のときに出すものは [emptyPlaceholder]）。
+  final Widget? footer;
+
+  /// 空のとき [emptyMessage] の代わりに出すもの (#1432)。
+  final Widget? emptyPlaceholder;
 
   @override
   ConsumerState<CursorPagedListView<T>> createState() =>
@@ -273,15 +282,22 @@ class _CursorPagedListViewState<T>
       );
     }
 
-    if (_items.isEmpty) return Center(child: Text(widget.emptyMessage));
+    if (_items.isEmpty) {
+      return Center(
+        child: widget.emptyPlaceholder ?? Text(widget.emptyMessage),
+      );
+    }
+
+    // ⚠ 続きがあるうちは出さない（読み込み中・再試行の行と場所を取り合わない）。
+    final footer = _hasMore ? null : widget.footer;
+    final showsTail = _loadingMore || _loadMoreError != null;
 
     return RefreshIndicator(
       // ⚠ **`_loading` を立てない**（クラス doc の 4）。
       onRefresh: load,
       child: ListView.separated(
         controller: _scrollController,
-        itemCount:
-            _items.length + (_loadingMore || _loadMoreError != null ? 1 : 0),
+        itemCount: _items.length + (showsTail || footer != null ? 1 : 0),
         separatorBuilder: (_, _) => const Divider(height: 1),
         itemBuilder: (context, index) {
           if (index >= _items.length && _loadMoreError != null) {
@@ -302,6 +318,7 @@ class _CursorPagedListViewState<T>
               ),
             );
           }
+          if (index >= _items.length && footer != null) return footer;
           if (index >= _items.length) {
             return const Padding(
               padding: EdgeInsets.all(16),

@@ -130,6 +130,38 @@ void main() {
       expect(find.text('3'), findsOneWidget);
     });
 
+    // #1428（v2.15 のリリース前レビュー）: 写しが、あとで取り直した一覧の値に勝たない。
+    testWidgets('⚠⚠ 一覧を取り直して値が変わっていれば、写しではなく新しい値で出す', (tester) async {
+      when(() => adapter.likeGalleryPost(any())).thenAnswer((_) async {});
+      final shown = ValueNotifier<GalleryPost?>(_post('p1', isLiked: false));
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [currentAdapterProvider.overrideWithValue(adapter)],
+          child: MaterialApp(
+            home: ValueListenableBuilder<GalleryPost?>(
+              valueListenable: shown,
+              builder: (_, post, _) => post == null
+                  ? const SizedBox()
+                  : GalleryDetailScreen(key: UniqueKey(), post: post),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(like);
+      await tester.pumpAndSettle();
+      expect(find.text('3'), findsOneWidget);
+      shown.value = null;
+      await tester.pumpAndSettle();
+      // 時間をおいて一覧を更新した（ほかの人のいいねが増えた）。
+      shown.value = _post('p1', isLiked: true, likedCount: 12);
+      await tester.pumpAndSettle();
+
+      expect(find.text('12'), findsOneWidget, reason: '⚠ 写しの 3 に戻さない');
+      expect(find.byIcon(Icons.favorite), findsOneWidget);
+    });
+
     testWidgets('自分の投稿（YOUR_POST）は戻して専用の文言', (tester) async {
       when(
         () => adapter.likeGalleryPost(any()),

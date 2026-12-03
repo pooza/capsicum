@@ -35,6 +35,7 @@ import 'emoji_text.dart';
 import 'filter_scope.dart';
 import 'notification_filter_button.dart';
 import 'post_tile.dart';
+import 'remote_user_list_hint.dart';
 import 'retry_error_view.dart';
 import 'scroll_jump_buttons.dart';
 import 'timeline_older_prompt.dart';
@@ -170,7 +171,16 @@ class DeckColumnView extends ConsumerWidget {
         ref.watch(currentAdapterProvider),
         t,
       )) {
-        final fetcher? => UserListView(fetcher: fetcher),
+        final fetcher? => _DeckUserList(
+          // ⚠ 種類と対象が変わったら作り直す（元の投稿の取り直し）。
+          key: ValueKey(t.toKey()),
+          tab: t,
+          fetcher: fetcher,
+          seed: switch (column.seed) {
+            final Post post => post,
+            _ => null,
+          },
+        ),
         null => const _DeckColumnMessage('このアカウントでは表示できません'),
       },
       QuotesTab(:final postId) => switch (quotesFetcher(
@@ -517,6 +527,83 @@ class _DeckSeededBodyState<T extends Object>
         }
         return const Center(child: CircularProgressIndicator());
       },
+    );
+  }
+}
+
+/// ユーザー一覧のカラム。件数と食い違いうる一覧には注記を付ける (#1432)。
+///
+/// 読み戻したカラムは [seed]（元の投稿）が無いので、リモートの投稿かを知るために
+/// 元の投稿を引き直す。⚠ 一覧の取得は待たせない（注記だけが後から付く）。
+class _DeckUserList extends ConsumerStatefulWidget {
+  const _DeckUserList({
+    super.key,
+    required this.tab,
+    required this.fetcher,
+    required this.seed,
+  });
+
+  final UserListTab tab;
+  final UserListFetcher fetcher;
+  final Post? seed;
+
+  @override
+  ConsumerState<_DeckUserList> createState() => _DeckUserListState();
+}
+
+class _DeckUserListState extends ConsumerState<_DeckUserList> {
+  RemoteUserListOrigin? _origin;
+  bool _resolving = false;
+
+  @override
+  void initState() {
+    super.initState();
+    final adapter = ref.read(currentAdapterProvider);
+    final seed = widget.seed;
+    if (seed != null) {
+      _origin = remoteUserListOrigin(adapter, widget.tab, seed);
+    } else if (adapter != null &&
+        userListMayBeIncomplete(adapter, widget.tab)) {
+      _resolving = true;
+      _resolve(adapter);
+    }
+  }
+
+  Future<void> _resolve(DecentralizedBackendAdapter adapter) async {
+    RemoteUserListOrigin? origin;
+    try {
+      final post = await adapter.getPostById(widget.tab.targetId);
+      origin = remoteUserListOrigin(adapter, widget.tab, post);
+    } catch (e, st) {
+      // リモートか分からない。「いません」と言い切るより、注記だけ出しておく。
+      debugLogException('Deck user list origin error', e, st);
+      origin = RemoteUserListOrigin.unknown;
+    }
+    if (!mounted) return;
+    setState(() {
+      _origin = origin;
+      _resolving = false;
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final origin = _origin;
+    final hint = origin == null
+        ? null
+        : RemoteUserListHint(
+            label: deckOnlyTabLabel(
+              ref,
+              widget.tab,
+              ref.watch(currentAdapterProvider),
+            ),
+            origin: origin,
+          );
+    return UserListView(
+      fetcher: widget.fetcher,
+      footer: hint,
+      // ⚠ 分かるまでは「いません」とも言わない（後から注記に変わると矛盾する）。
+      emptyPlaceholder: _resolving ? const CircularProgressIndicator() : hint,
     );
   }
 }

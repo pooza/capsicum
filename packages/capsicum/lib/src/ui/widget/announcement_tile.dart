@@ -1,10 +1,13 @@
 import 'dart:async';
 
+import 'package:capsicum_backends/capsicum_backends.dart'
+    show isAkkomaFamily, knownSoftwareName;
 import 'package:capsicum_core/capsicum_core.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../constants.dart';
+import '../../model/account.dart';
 import '../../provider/account_manager_provider.dart';
 import '../../provider/announcement_provider.dart';
 import '../../provider/preferences_provider.dart';
@@ -26,12 +29,19 @@ class AnnouncementTile extends ConsumerStatefulWidget {
     required this.announcement,
     this.host,
     this.onDismiss,
-    this.showReactions = true,
+    this.reactionAccount,
+    this.onToggleReaction,
   });
 
-  /// リアクションの行を出すか。⚠ 付け外しは現在のアカウントへ送るので、
-  /// アカウントをまたぐ画面（#1347）では出さない。
-  final bool showReactions;
+  /// リアクションを付け外しするアカウント (#1418)。null なら現在のアカウント。
+  /// ⚠ アカウントをまたぐ画面（すべてのお知らせ・#1347）では、そのお知らせを
+  /// 取ってきたアカウントを渡す（現在のアカウントへ送ると別のサーバーで付く）。
+  final Account? reactionAccount;
+
+  /// 付け外しの送り先。null なら現在のアカウントの `announcementProvider`。
+  /// [reactionAccount] を渡すときは一緒に渡す。
+  final Future<void> Function(String name, {required bool add})?
+  onToggleReaction;
 
   @override
   ConsumerState<AnnouncementTile> createState() => _AnnouncementTileState();
@@ -194,9 +204,17 @@ class _AnnouncementTileState extends ConsumerState<AnnouncementTile> {
   /// が false・#1321）では「+」を出さず、既存チップも押せなくする（付け外しは
   /// 400 になる）。既に付いているリアクションの表示はそのまま残す。
   Widget _buildReactions(BuildContext context, ThemeData theme) {
-    if (!widget.showReactions) return const SizedBox.shrink();
-    final adapter = ref.watch(currentAdapterProvider);
-    if (adapter is! AnnouncementReactionSupport) return const SizedBox.shrink();
+    final account = widget.reactionAccount ?? ref.watch(currentAccountProvider);
+    final adapter = account?.adapter;
+    if (account == null || adapter is! AnnouncementReactionSupport) {
+      return const SizedBox.shrink();
+    }
+    // ⚠ Akkoma はお知らせのリアクションの口を持たない（`reactions_allowed` も
+    // 返さないので、capsicum では「付けられる」に倒れて押すと失敗していた・
+    // #1418）。Mastodon の一種として同じアダプタで動いているので、名前で外す。
+    if (isAkkomaFamily(knownSoftwareName(account.key.host))) {
+      return const SizedBox.shrink();
+    }
     final allowed = announcement.reactionsAllowed;
     if (!allowed && announcement.reactions.isEmpty) {
       return const SizedBox.shrink();
@@ -223,9 +241,14 @@ class _AnnouncementTileState extends ConsumerState<AnnouncementTile> {
 
   Future<void> _toggle(String name, {required bool add}) async {
     try {
-      await ref
-          .read(announcementProvider.notifier)
-          .toggleReaction(announcement.id, name, add: add);
+      final toggle = widget.onToggleReaction;
+      if (toggle != null) {
+        await toggle(name, add: add);
+      } else {
+        await ref
+            .read(announcementProvider.notifier)
+            .toggleReaction(announcement.id, name, add: add);
+      }
     } catch (_) {
       if (mounted) {
         ScaffoldMessenger.of(
@@ -241,6 +264,7 @@ class _AnnouncementTileState extends ConsumerState<AnnouncementTile> {
         context: context,
         ref: ref,
         canReact: (adapter) => adapter is AnnouncementReactionSupport,
+        account: widget.reactionAccount,
         onSelected: (emoji) {
           // ピッカーはカスタム絵文字を `:shortcode:`、Unicode は素の文字で
           // 返す。Mastodon の reaction API はコロン無し shortcode を要求

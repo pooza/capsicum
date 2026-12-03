@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:capsicum/src/model/account.dart';
 import 'package:capsicum/src/model/account_key.dart';
 import 'package:capsicum/src/provider/account_manager_provider.dart';
@@ -8,6 +10,8 @@ import 'package:capsicum_core/capsicum_core.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
+
+import 'support/unified_announcement.dart';
 
 /// #1347: すべてのアカウントのお知らせ。
 class _Adapter extends Mock
@@ -46,15 +50,174 @@ Announcement _announcement(String id, int day, {bool read = false}) =>
     );
 
 void main() {
-  Future<UnifiedAnnouncementState> load(List<Account> accounts) async {
+  ProviderContainer containerFor(List<Account> accounts) {
     final container = ProviderContainer(
       overrides: [
         accountManagerProvider.overrideWith(() => _AccountNotifier(accounts)),
       ],
     );
     addTearDown(container.dispose);
-    return container.read(unifiedAnnouncementProvider.future);
+    return container;
   }
+
+  Future<UnifiedAnnouncementState> load(List<Account> accounts) =>
+      settle(containerFor(accounts));
+
+  group('#1419 返ってきた順に出す', () {
+    test('⚠⚠ 遅いサーバーを待たずに、返ってきたサーバーの分を出す', () async {
+      final fast = _Adapter();
+      final slow = _Adapter();
+      final gate = Completer<List<Announcement>>();
+      when(
+        () => fast.getAnnouncements(),
+      ).thenAnswer((_) async => [_announcement('fast', 1)]);
+      when(() => slow.getAnnouncements()).thenAnswer((_) => gate.future);
+      final container = containerFor([
+        _account('a', 'slow.example', slow),
+        _account('b', 'fast.example', fast),
+      ]);
+      final states = <UnifiedAnnouncementState>[];
+      container.listen(unifiedAnnouncementProvider, (_, next) {
+        if (next case AsyncData(:final value)) states.add(value);
+      }, fireImmediately: true);
+
+      await pumpEventQueue();
+
+      final partial = states.last;
+      expect(partial.items.map((i) => i.announcement.id), ['fast']);
+      expect(partial.isComplete, isFalse, reason: 'まだ待っている');
+      expect(partial.pendingAccounts.map((a) => a.key.host), ['slow.example']);
+      expect(partial.settledCount, 1);
+      expect(partial.totalAccounts, 2);
+
+      gate.complete([_announcement('slow', 2)]);
+      final done = await settle(container);
+
+      expect(done.items.map((i) => i.announcement.id), ['slow', 'fast']);
+      expect(done.pendingAccounts, isEmpty);
+    });
+
+    test('⚠ build() はすぐ返る（全員が待ち・一覧は空）', () async {
+      final slow = _Adapter();
+      when(
+        () => slow.getAnnouncements(),
+      ).thenAnswer((_) => Completer<List<Announcement>>().future);
+      final container = containerFor([_account('a', 'slow.example', slow)]);
+      container.listen(unifiedAnnouncementProvider, (_, _) {});
+
+      final first = await container.read(unifiedAnnouncementProvider.future);
+
+      expect(first.items, isEmpty);
+      expect(first.isComplete, isFalse);
+      expect(first.totalAccounts, 1);
+    });
+
+    test('⚠⚠ 取り直しの間も前の一覧を出し続ける（空にしない・v2.16 のレビュー）', () async {
+      final adapter = _Adapter();
+      final gate = Completer<List<Announcement>>();
+      var calls = 0;
+      when(() => adapter.getAnnouncements()).thenAnswer(
+        (_) => ++calls == 1
+            ? Future.value([_announcement('old', 1)])
+            : gate.future,
+      );
+      final container = containerFor([_account('a', 'one.example', adapter)]);
+      final states = <UnifiedAnnouncementState>[];
+      container.listen(unifiedAnnouncementProvider, (_, next) {
+        if (next case AsyncData(:final value)) states.add(value);
+      }, fireImmediately: true);
+      await settle(container);
+
+      container.invalidate(unifiedAnnouncementProvider);
+      await pumpEventQueue();
+
+      expect(calls, 2, reason: '取り直しは始まっている');
+      final during = states.last;
+      expect(during.isComplete, isFalse);
+      expect(during.items.map((i) => i.announcement.id), [
+        'old',
+      ], reason: '前の回の結果を出したまま待つ');
+
+      gate.complete([_announcement('new', 2)]);
+      await pumpEventQueue();
+      expect(states.last.items.map((i) => i.announcement.id), ['new']);
+    });
+
+    test('⚠ 取り直しで落ちたアカウントの、前の回の結果は消す', () async {
+      final ok = _Adapter();
+      final flaky = _Adapter();
+      var flakyCalls = 0;
+      when(
+        () => ok.getAnnouncements(),
+      ).thenAnswer((_) async => [_announcement('ok', 1)]);
+      when(() => flaky.getAnnouncements()).thenAnswer((_) async {
+        if (++flakyCalls > 1) throw StateError('down');
+        return [_announcement('flaky', 2)];
+      });
+      final container = containerFor([
+        _account('a', 'ok.example', ok),
+        _account('b', 'flaky.example', flaky),
+      ]);
+      final first = await settle(container);
+      expect(first.items.map((i) => i.announcement.id), ['flaky', 'ok']);
+
+      container.invalidate(unifiedAnnouncementProvider);
+      await pumpEventQueue();
+      final second = await settle(container);
+
+      expect(second.items.map((i) => i.announcement.id), ['ok']);
+      expect(second.failedHosts, ['flaky.example']);
+    });
+
+    test('⚠⚠ 返ってきた順が入れ替わっても、束ねた結果は同じ', () async {
+      // 同じお知らせを、本文（代表の値）が違う形で 2 つのアカウントが返す。
+      Future<UnifiedAnnouncement> mergedWhen({required bool meFirst}) async {
+        final me = _Adapter();
+        final sub = _Adapter();
+        final meGate = Completer<List<Announcement>>();
+        final subGate = Completer<List<Announcement>>();
+        when(() => me.getAnnouncements()).thenAnswer((_) => meGate.future);
+        when(() => sub.getAnnouncements()).thenAnswer((_) => subGate.future);
+        final container = containerFor([
+          _account('me', 'one.example', me),
+          _account('sub', 'one.example', sub),
+        ]);
+        final result = settle(container);
+        await pumpEventQueue();
+        final meValue = [
+          Announcement(
+            id: 'a',
+            content: 'me',
+            publishedAt: DateTime(2026, 1, 1),
+            read: true,
+          ),
+        ];
+        final subValue = [
+          Announcement(id: 'a', content: 'sub', publishedAt: DateTime(2026)),
+        ];
+        if (meFirst) {
+          meGate.complete(meValue);
+          await pumpEventQueue();
+          subGate.complete(subValue);
+        } else {
+          subGate.complete(subValue);
+          await pumpEventQueue();
+          meGate.complete(meValue);
+        }
+        return (await result).items.single;
+      }
+
+      final forward = await mergedWhen(meFirst: true);
+      final reverse = await mergedWhen(meFirst: false);
+
+      for (final item in [forward, reverse]) {
+        expect(item.announcement.content, 'me', reason: '代表はアカウントの並びの先頭');
+        expect(item.accounts.map((a) => a.key.username), ['me', 'sub']);
+        expect(item.unreadAccounts.map((a) => a.key.username), ['sub']);
+        expect(item.announcement.read, isFalse);
+      }
+    });
+  });
 
   test('⚠⚠ 同じサーバーの全アカウントを引き、同じお知らせは 1 件に束ねる', () async {
     final first = _Adapter();
@@ -256,12 +419,14 @@ void main() {
     addTearDown(container.dispose);
     container.listen(unifiedAnnouncementProvider, (_, _) {});
     container.listen(announcementProvider, (_, _) {});
-    await container.read(unifiedAnnouncementProvider.future);
+    await settle(container);
     await container.read(announcementProvider.future);
     clearInteractions(adapter);
 
     await container.read(announcementProvider.notifier).dismiss('a');
-    await container.read(unifiedAnnouncementProvider.future);
+    // ⚠ settle は今の値が済んでいればすぐ返るので、作り直しと取得を先に流す。
+    await pumpEventQueue();
+    await settle(container);
 
     verify(() => adapter.getAnnouncements()).called(1);
   });

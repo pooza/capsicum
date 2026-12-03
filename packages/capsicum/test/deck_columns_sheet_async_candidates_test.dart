@@ -120,9 +120,9 @@ void main() {
       final adapter = _Adapter(channels: const []);
       await pumpSheet(tester, adapter);
 
-      expect(find.text('リストを読み込んでいます…'), findsOneWidget);
+      expect(find.text('カスタムフィードを読み込んでいます…'), findsOneWidget);
       expect(
-        find.text('リストがありません'),
+        find.text('カスタムフィードがありません'),
         findsNothing,
         reason: '⚠ 読み込み中を「0 件」と言わない',
       );
@@ -145,7 +145,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('ダイ大'), findsOneWidget);
-      expect(find.text('リストを読み込んでいます…'), findsNothing);
+      expect(find.text('カスタムフィードを読み込んでいます…'), findsNothing);
     });
 
     testWidgets('0 件なら「がありません」と出る（待てば出ると誤解させない）', (tester) async {
@@ -153,7 +153,7 @@ void main() {
       await pumpSheet(tester, adapter);
       await tester.pumpAndSettle();
 
-      expect(find.text('リストがありません'), findsOneWidget);
+      expect(find.text('カスタムフィードがありません'), findsOneWidget);
     });
 
     testWidgets('⚠ 失敗したら理由が出て、再試行できる', (tester) async {
@@ -162,7 +162,7 @@ void main() {
       await pumpSheet(tester, adapter);
       await tester.pumpAndSettle();
 
-      expect(find.text('リストを取得できませんでした'), findsOneWidget);
+      expect(find.text('カスタムフィードを取得できませんでした'), findsOneWidget);
       expect(find.text('再試行'), findsOneWidget);
 
       adapter.failLists = false;
@@ -170,7 +170,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(
-        find.text('リストがありません'),
+        find.text('カスタムフィードがありません'),
         findsOneWidget,
         reason: '再試行で取り直せている（今回は 0 件）',
       );
@@ -207,7 +207,7 @@ void main() {
       await pumpWithStaleLists(tester, adapter);
 
       expect(
-        find.text('リストを更新しています…'),
+        find.text('カスタムフィードを更新しています…'),
         findsOneWidget,
         reason: '⚠⚠ 古い一覧を最新のように黙って出さない',
       );
@@ -221,7 +221,7 @@ void main() {
       pending.completeError(StateError('offline'));
       await tester.pumpAndSettle();
 
-      expect(find.text('リストを更新できませんでした'), findsOneWidget);
+      expect(find.text('カスタムフィードを更新できませんでした'), findsOneWidget);
       expect(find.text('再試行'), findsOneWidget);
       expect(find.text('前回のリスト'), findsOneWidget);
 
@@ -229,7 +229,7 @@ void main() {
       await tester.tap(find.text('再試行'));
       await tester.pumpAndSettle();
 
-      expect(find.text('リストを更新できませんでした'), findsNothing);
+      expect(find.text('カスタムフィードを更新できませんでした'), findsNothing);
       expect(find.text('前回のリスト'), findsOneWidget);
     });
 
@@ -242,7 +242,7 @@ void main() {
       pending.complete(const [old]);
       await tester.pumpAndSettle();
 
-      expect(find.text('リストを更新しています…'), findsNothing);
+      expect(find.text('カスタムフィードを更新しています…'), findsNothing);
       expect(find.text('前回のリスト'), findsOneWidget);
     });
   });

@@ -2,8 +2,9 @@ import 'package:capsicum_core/capsicum_core.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../provider/account_manager_provider.dart';
 import '../../provider/favorite_provider.dart';
-import '../../provider/server_config_provider.dart';
+import '../../util/action_labels.dart';
 import '../util/op_error.dart';
 import '../util/scroll_thresholds.dart';
 import '../widget/bottom_safe_area.dart';
@@ -65,7 +66,8 @@ class _FavoritesScreenState extends ConsumerState<FavoritesScreen> {
     // （#1027-C2）。現状の表示は直書きと一致するが、`FavoriteSupport` と
     // `ReactionSupport` を両方持つアダプターが入ると、カウントチップ
     // （provider 由来「リアクション」）とこの画面が同じ機能に別名を付ける。
-    final label = ref.watch(favouriteLabelProvider);
+    // 見出しは一覧の呼び名（Mastodon 5.0 の「いいねした投稿」・#1373）。
+    final label = favouritesListLabelFrom(ref.watch(currentAdapterProvider));
 
     return Scaffold(
       appBar: AppBar(

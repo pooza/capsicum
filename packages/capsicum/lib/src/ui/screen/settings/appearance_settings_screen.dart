@@ -1,8 +1,6 @@
-import 'package:capsicum_core/capsicum_core.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../../provider/account_manager_provider.dart';
 import '../../../provider/preferences_provider.dart';
 import '../../widget/section_header.dart';
 
@@ -30,11 +28,6 @@ class AppearanceSettingsScreen extends ConsumerWidget {
     final darkVariant = ref.watch(darkSurfaceVariantProvider);
     final darkText = ref.watch(darkTextColorProvider);
     final avatarShape = ref.watch(avatarShapeProvider);
-    final adapter = ref.watch(currentAdapterProvider);
-    // 設定 UI は Misskey アカウントにのみ表示する (#372)。Mastodon にはアバター
-    // 形状の概念が無く、丼系サーバーは角アイコン前提で運用されているため
-    // 設定そのものが不要。
-    final showAvatarShape = adapter is ReactionSupport;
     final isDark =
         themeMode == ThemeMode.dark ||
         (themeMode == ThemeMode.system &&
@@ -156,34 +149,31 @@ class AppearanceSettingsScreen extends ConsumerWidget {
             ),
           ],
 
-          // Avatar shape (Misskey accounts only)
-          if (showAvatarShape) ...[
-            const SectionHeader('アカウントアイコンの形状'),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  SegmentedButton<AvatarShape>(
-                    showSelectedIcon: false,
-                    segments: [
-                      for (final entry in _avatarShapeLabels.entries)
-                        ButtonSegment(
-                          value: entry.key,
-                          label: Text(entry.value),
-                        ),
-                    ],
-                    selected: {avatarShape},
-                    onSelectionChanged: (selected) {
-                      ref
-                          .read(avatarShapeProvider.notifier)
-                          .setShape(selected.first);
-                    },
-                  ),
-                ],
-              ),
+          // Avatar shape。どの系統のアカウントでも出す (#1437)。#372 では
+          // Misskey のアカウントにだけ出していたが、Mastodon 5.0 がアイコンを
+          // 丸にしたので、Mastodon で角を残したい人もここで選べるようにする。
+          const SectionHeader('アカウントアイコンの形状'),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                SegmentedButton<AvatarShape>(
+                  showSelectedIcon: false,
+                  segments: [
+                    for (final entry in _avatarShapeLabels.entries)
+                      ButtonSegment(value: entry.key, label: Text(entry.value)),
+                  ],
+                  selected: {avatarShape},
+                  onSelectionChanged: (selected) {
+                    ref
+                        .read(avatarShapeProvider.notifier)
+                        .setShape(selected.first);
+                  },
+                ),
+              ],
             ),
-          ],
+          ),
 
           // Font scale
           const SectionHeader('文字サイズ'),

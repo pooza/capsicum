@@ -58,6 +58,32 @@ void main() {
       expect((captured[1] as ClientSecretData).clientId, 'cid');
     });
 
+    // #1428: 資格情報が無い古いアカウントは、取り消せないことを Sentry に残して
+    // 止まる（アダプタまで行って黙って何もしない形にしない）。
+    test('⚠ Mastodon で資格情報が無ければ、送らずに止まる（投げない）', () async {
+      final adapter = _RevokingAdapter();
+      final account = _account(adapter);
+
+      await expectLater(
+        AccountManagerNotifier.revokeTokenOnLogout(
+          Account(
+            key: account.key,
+            adapter: adapter,
+            user: account.user,
+            userSecret: account.userSecret,
+          ),
+        ),
+        completes,
+      );
+
+      verifyNever(
+        () => adapter.revokeOwnToken(
+          any(),
+          clientSecret: any(named: 'clientSecret'),
+        ),
+      );
+    });
+
     test('⚠ 失敗しても投げない（端末側の削除はもう終わっている）', () async {
       final adapter = _RevokingAdapter();
       when(

@@ -89,6 +89,12 @@ final _urlPlaceholder = 'x' * kUrlPlaceholderLength;
 /// - ラベルは英数字で始まり英数字で終わる。途中の `-` は可。`_` を途中に
 ///   持てるのは**サブドメインだけ**で、TLD の直前のラベルには持てない
 ///   （`valid_subdomain` / `valid_domain_name`）
+///
+/// ⚠ **全角の句読点・括弧で URL を打ち切る** (#1436)。Mastodon 5.0 の切り出し
+/// （UTS #58）は「、」などを後ろに文字が続けば URL の一部として扱うが、フォーク
+/// （pooza/mastodon#1024）で打ち切るよう直した。以前の capsicum は末尾の句読点
+/// しか外しておらず、`https://example.com/a、次の文` を丸ごと 23 文字に縮めて
+/// **少なく数えていた**。
 final _urlPattern = RegExp(
   r'(?<![a-z0-9@＠$#＃])'
   r'https?://'
@@ -96,7 +102,13 @@ final _urlPattern = RegExp(
   r'(?:(?:[\p{L}\p{N}](?:-|[\p{L}\p{N}])*)?[\p{L}\p{N}]\.)'
   r'(?:xn--[a-z0-9]+|[\p{L}\p{N}]+)'
   r'(?::\d+)?'
-  r'(?:[/?#][^\s<>"「」『』（）【】]*)?',
+  // 全角の句読点・括弧（#1436）。フォークの `Extractor` の
+  // `CJK_URL_TERMINATORS` と同じ範囲。かな・漢字と「・」は含まない。⚠ 見えない
+  // 文字をソースに置かないよう、範囲は escape で書く。
+  r'(?:[/?#][^\s<>"'
+  r'\u{3000}-\u{3004}\u{3008}-\u{3011}\u{3014}-\u{301F}'
+  r'\u{FF01}-\u{FF0F}\u{FF1A}-\u{FF20}\u{FF3B}-\u{FF40}\u{FF5B}-\u{FF64}'
+  r']*)?',
   unicode: true,
   caseSensitive: false,
 );
@@ -112,6 +124,46 @@ final _mentionPattern = RegExp(
   r'(?:@[\p{L}\p{N}_]+(?:[.\-]+[\p{L}\p{N}_]+)*)?)',
   unicode: true,
 );
+
+/// 対になる開き括弧の無い閉じ括弧で URL を打ち切る (#1436)。
+///
+/// Mastodon 5.0 の切り出し（UTS #58・`uts58` の `skip_component`）は、開いて
+/// いない閉じ括弧が来たところで URL を終える。**末尾でなくても**終える ——
+/// `(https://example.com/a)を見て` の URL は `https://example.com/a` で、
+/// `)を見て` は普通に数える。以前の capsicum は末尾の閉じ括弧しか外しておらず、
+/// 空白までを丸ごと 23 文字に縮めて**少なく数えていた**。
+///
+/// ⚠ 括弧の対は**途中のどこで開いたか**で見る（`wiki/(x)` は URL の一部）。
+String _cutAtUnbalancedCloser(String url) {
+  const opening = {')': '(', ']': '[', '}': '{'};
+  // ⚠ ホストの後は `/` だけでなく `?` `#` でも始まりうる（`_urlPattern` と同じ・
+  // UTS #58 は path・query・fragment のどれでも括弧の対を見る）。v2.16 のレビュー。
+  final hostStart = url.indexOf('://') + 3;
+  var pathStart = -1;
+  for (var i = hostStart; i < url.length; i++) {
+    if ('/?#'.contains(url[i])) {
+      pathStart = i;
+      break;
+    }
+  }
+  if (pathStart < 0) return url;
+  final stack = <String>[];
+  for (var i = pathStart; i < url.length; i++) {
+    final ch = url[i];
+    if (opening.containsValue(ch)) {
+      stack.add(ch);
+      continue;
+    }
+    final open = opening[ch];
+    if (open == null) continue;
+    if (stack.isNotEmpty && stack.last == open) {
+      stack.removeLast();
+    } else {
+      return url.substring(0, i);
+    }
+  }
+  return url;
+}
 
 /// 末尾に句読点や閉じ括弧が食い込んだぶんを URL から外す。
 ///
@@ -180,7 +232,7 @@ String countableText(String text) {
 
   final entities = <_Entity>[];
   for (final match in _urlPattern.allMatches(text)) {
-    final url = _withoutTrailingPunctuation(match[0]!);
+    final url = _withoutTrailingPunctuation(_cutAtUnbalancedCloser(match[0]!));
     if (url.isEmpty) continue;
     if (!_hasMastodonTld(url)) continue;
     entities.add(

@@ -5,6 +5,8 @@ import 'package:go_router/go_router.dart';
 
 import '../../platform/platform_info.dart';
 import '../../provider/account_manager_provider.dart';
+import '../../provider/preferences_provider.dart';
+import '../../provider/update_check_provider.dart';
 import '../../service/push_registration_service.dart';
 import '../util/post_scope_display.dart';
 import '../widget/bottom_safe_area.dart';
@@ -120,6 +122,18 @@ class SettingsScreen extends ConsumerWidget {
                 subtitle: const Text('サービスごとにアプリかブラウザかを選ぶ'),
                 trailing: const Icon(Icons.chevron_right),
                 onTap: () => context.push('/settings/preferred-apps'),
+              ),
+            // ストア版の Android で、Google Play に新しい版があれば知らせる
+            // (#1416)。デスクトップは「デスクトップ」の画面にある。
+            if (!isDesktop && updateCheckSupported)
+              SwitchListTile(
+                secondary: const Icon(Icons.system_update),
+                title: const Text('起動時に新しいバージョンを確認'),
+                subtitle: const Text('Google Play に新しいバージョンがあれば通知します'),
+                value: ref.watch(updateCheckEnabledProvider),
+                onChanged: (value) => ref
+                    .read(updateCheckEnabledProvider.notifier)
+                    .setEnabled(value),
               ),
             // デスクトップ専用設定（常駐 #752 / ログイン時起動 #751 / マウスドラッグ
             // スクロール #574 / 起動時更新確認 #641）。モバイルでは出さない。

@@ -1,16 +1,19 @@
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 import 'package:package_info_plus/package_info_plus.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../constants.dart';
+import '../url_helper.dart';
 
 /// 自動更新の無い直配ビルドの判定 (#641)。実運用では Linux AppImage の
 /// ビルド (distribution/linux/appimage/build.sh) でのみ
 /// `--dart-define=DIRECT_CHANNEL=true` を渡す。
 ///
 /// ストア配布 (iOS / Android / Mac App Store / Microsoft Store) は OS が
-/// 自動更新するため「新版あり」通知を出すと「手動更新できないのに毎回出る」
-/// 状態になり混乱の元。Windows は Store 版と自己署名 MSIX 直配が同じ build
+/// 自動更新するため、GitHub Releases と比べて「新版あり」を出すと、審査の待ちの
+/// 間も「手動更新できないのに毎回出る」状態になり混乱の元。⚠ ストア版は
+/// ストアそのものに聞く別の経路で知らせる（`StoreUpdateChecker`・#1416）。Windows は Store 版と自己署名 MSIX 直配が同じ build
 /// 出力を共有していて実行時に区別できないため、多数派の Store ユーザーへの
 /// 誤通知を避けて全 Windows ビルドでこの define を渡さない (Linux AppImage
 /// だけが「自動更新なし & 唯一の配布経路」で、ここが本機能の対象)。
@@ -53,9 +56,9 @@ class UpdateChecker {
           : tagName;
       if (!isNewer(latestVersion, currentVersion)) return null;
       return UpdateInfo(
-        currentVersion: currentVersion,
-        latestVersion: latestVersion,
-        releaseUrl: Uri.parse(htmlUrl),
+        message: '新しいバージョン v$latestVersion があります',
+        actionLabel: 'リリースページ',
+        url: Uri.parse(htmlUrl),
       );
     } catch (_) {
       // 観測機構は本通知の優先度より低いので失敗時は静かに諦める。
@@ -92,14 +95,28 @@ class UpdateChecker {
   }
 }
 
+/// [UpdateInfo.url] を開く。⚠ http(s) 以外で通すのは Microsoft Store の
+/// `ms-windows-store:` だけ（アプリが組んだ定数・#1416）。ほかは
+/// [launchUrlSafely] に任せる（GitHub の API が返した URL を含む）。
+Future<bool> openUpdatePage(Uri url) => url.scheme == 'ms-windows-store'
+    ? launchUrl(url)
+    : launchUrlSafely(url, mode: LaunchMode.externalApplication);
+
+/// 「新しい版があります」の知らせ (#641 / #1416)。出どころ（GitHub Releases /
+/// ストア）ごとに文面と開く先が違うので、組み立てた形で持つ。
 class UpdateInfo {
-  final String currentVersion;
-  final String latestVersion;
-  final Uri releaseUrl;
+  /// 帯に出す文面。⚠ 「古い版だと不具合が出ます」のような断定はしない (#1416)。
+  final String message;
+
+  /// ボタンの文言。
+  final String actionLabel;
+
+  /// ボタンで開く先（リリースのページ・ストアのページ）。
+  final Uri url;
 
   const UpdateInfo({
-    required this.currentVersion,
-    required this.latestVersion,
-    required this.releaseUrl,
+    required this.message,
+    required this.actionLabel,
+    required this.url,
   });
 }

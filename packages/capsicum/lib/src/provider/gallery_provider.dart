@@ -178,7 +178,30 @@ final userGalleryPostsProvider = AsyncNotifierProvider.autoDispose
     );
 
 /// ギャラリーの投稿 1 つのいいねの状態 (#1420)。
-typedef GalleryLike = ({bool isLiked, int likedCount});
+///
+/// [baseIsLiked] / [baseLikedCount] は、いいねを押したときに一覧が持っていた
+/// 投稿の値（v2.15 のリリース前レビュー・#1428）。⚠ 写しは「一覧の投稿が古いまま」
+/// のときだけ使う。一覧を取り直して値が変わっていれば、サーバーの新しい値の
+/// ほうが正しいので写しを捨てる（でないと、詳細でいいね（5）→ 時間をおいて
+/// 一覧を更新（12）→ 開くと 5 と出ていた）。
+typedef GalleryLike = ({
+  bool isLiked,
+  int likedCount,
+  bool? baseIsLiked,
+  int baseLikedCount,
+});
+
+/// [post] を開いたときに使う、写しの値。一覧の投稿が写しを作ったときのままで
+/// なければ null（一覧の値を使う）。
+GalleryLike? galleryLikeFor(GalleryPost post, Map<String, GalleryLike> map) {
+  final remembered = map[post.id];
+  if (remembered == null) return null;
+  if (remembered.baseIsLiked != post.isLiked ||
+      remembered.baseLikedCount != post.likedCount) {
+    return null;
+  }
+  return remembered;
+}
 
 /// 詳細で変えたいいねの、画面をまたいだ写し (#1420)。キーは投稿の id。
 ///

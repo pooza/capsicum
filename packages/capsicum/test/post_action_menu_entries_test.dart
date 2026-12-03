@@ -1,5 +1,6 @@
 import 'package:capsicum/src/ui/util/post_actions.dart';
 import 'package:capsicum/src/ui/widget/desktop_menu_model.dart';
+import 'package:capsicum/src/util/action_labels.dart';
 import 'package:capsicum_core/capsicum_core.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -38,19 +39,22 @@ void main() {
       canBookmark: canBookmark,
       canReact: false,
       boostLabel: 'ブースト',
-      bookmarkLabel: 'ブックマーク',
+      bookmarkLabels: BookmarkLabels.from(null),
     );
   }
 
+  // 既定は Mastodon 5.0 の呼び名 (#1373)。
   List<MenuEntry> build({
     PostActionAvailability? a,
     String boostLabel = 'ブースト',
-    String bookmarkLabel = 'ブックマーク',
+    String favoriteLabel = 'いいね',
+    String bookmarkLabel = '投稿を保存',
     bool supportsFavorite = true,
     bool supportsBookmark = true,
     List<String>? log,
   }) => buildPostActionMenuEntries(
     boostLabel: boostLabel,
+    favoriteLabel: favoriteLabel,
     bookmarkLabel: bookmarkLabel,
     supportsFavorite: supportsFavorite,
     supportsBookmark: supportsBookmark,
@@ -66,30 +70,31 @@ void main() {
   MenuActionEntry action(List<MenuEntry> entries, String label) =>
       entries.whereType<MenuActionEntry>().firstWhere((e) => e.label == label);
 
-  test('項目は返信 / 引用 / ブースト / 取り消し / お気に入り / ブックマーク', () {
+  test('項目は返信 / 引用 / ブースト / 取り消し / いいね / 投稿を保存', () {
     expect(build().whereType<MenuActionEntry>().map((e) => e.label), [
       '返信',
       '引用',
       'ブースト',
       'ブーストを取り消す',
-      'お気に入り',
-      'ブックマーク',
+      'いいね',
+      '投稿を保存',
     ]);
   });
 
   test('ラベルはサーバー種別に追従する（Misskey ならリノート / お気に入り）', () {
-    final entries = build(boostLabel: 'リノート', bookmarkLabel: 'お気に入り');
+    // Misskey は FavoriteSupport を持たない（#980 で非表示）。ブックマーク相当の
+    // 呼び名が「お気に入り」になる（docs/CLAUDE.md の機能マッピング）。
+    final entries = build(
+      boostLabel: 'リノート',
+      bookmarkLabel: 'お気に入り',
+      supportsFavorite: false,
+    );
 
     expect(entries.whereType<MenuActionEntry>().map((e) => e.label), [
       '返信',
       '引用',
       'リノート',
       'リノートを取り消す',
-      'お気に入り',
-      // ⚠ Misskey では「お気に入り」が 2 つ並ぶ。Mastodon の Favorite と
-      // Misskey のブックマーク相当が同名なのは docs/CLAUDE.md の機能マッピング
-      // どおりで、実際には Misskey アダプタが FavoriteSupport を持たないため
-      // 上の「お気に入り」は無効のまま出る。
       'お気に入り',
     ]);
   });
@@ -119,8 +124,8 @@ void main() {
       expect(action(entries, '返信').onSelected, isNotNull);
       expect(action(entries, '引用').onSelected, isNotNull);
       expect(action(entries, 'ブースト').onSelected, isNotNull);
-      expect(action(entries, 'お気に入り').onSelected, isNotNull);
-      expect(action(entries, 'ブックマーク').onSelected, isNotNull);
+      expect(action(entries, 'いいね').onSelected, isNotNull);
+      expect(action(entries, '投稿を保存').onSelected, isNotNull);
       // 未ブーストなら取り消しは無効。
       expect(action(entries, 'ブーストを取り消す').onSelected, isNull);
     });
@@ -152,7 +157,7 @@ void main() {
         supportsFavorite: false,
       );
 
-      expect(action(entries, 'ブックマーク').onSelected, isNotNull);
+      expect(action(entries, '投稿を保存').onSelected, isNotNull);
     });
 
     test('引用不可の投稿では引用が無効', () {
@@ -166,14 +171,7 @@ void main() {
       final log = <String>[];
       final entries = build(a: availability(canUnrepeat: true), log: log);
 
-      for (final label in [
-        '返信',
-        '引用',
-        'ブースト',
-        'ブーストを取り消す',
-        'お気に入り',
-        'ブックマーク',
-      ]) {
+      for (final label in ['返信', '引用', 'ブースト', 'ブーストを取り消す', 'いいね', '投稿を保存']) {
         action(entries, label).onSelected!();
       }
 
@@ -196,7 +194,8 @@ void main() {
 
     List<MenuEntry> make() => buildPostActionMenuEntries(
       boostLabel: 'ブースト',
-      bookmarkLabel: 'ブックマーク',
+      favoriteLabel: 'いいね',
+      bookmarkLabel: '投稿を保存',
       supportsFavorite: true,
       supportsBookmark: true,
       availability: availability(),
@@ -217,7 +216,8 @@ void main() {
     List<MenuEntry> make(PostActionAvailability? a) =>
         buildPostActionMenuEntries(
           boostLabel: 'ブースト',
-          bookmarkLabel: 'ブックマーク',
+          favoriteLabel: 'いいね',
+          bookmarkLabel: '投稿を保存',
           supportsFavorite: true,
           supportsBookmark: true,
           availability: a,
@@ -237,17 +237,20 @@ void main() {
   /// Misskey は `FavoriteSupport` を持たない（リアクションで代替）ので、
   /// 従来は **「お気に入り」が 2 行並び上だけ常にグレー**という並びになって
   /// いた。`bookmarkLabel` が Misskey では「お気に入り」なので、同じラベルが
-  /// 隣り合う。
+  /// 隣り合う。⚠ Mastodon 5.0 で favorite の呼び名は「いいね」になった
+  /// (#1373) が、**隠す判断は呼び名ではなく `supportsFavorite`** なので、
+  /// ここは「favorite の項目そのものが無いこと」で見る。
   group('概念の無い操作は隠す (#980)', () {
     List<String> labelsOf(List<MenuEntry> entries) => [
       for (final e in entries)
         if (e is MenuActionEntry) e.label,
     ];
 
-    test('Misskey 相当: favorite が無ければ「お気に入り」は 1 行だけになる', () {
+    test('Misskey 相当: favorite が無ければブックマーク相当の 1 行だけになる', () {
       final labels = labelsOf(
         build(
           a: availability(),
+          favoriteLabel: 'お気に入り',
           bookmarkLabel: 'お気に入り',
           supportsFavorite: false,
         ),
@@ -263,8 +266,8 @@ void main() {
     test('Mastodon 相当: 両方あれば従来どおり 2 行とも出る', () {
       final labels = labelsOf(build(a: availability()));
 
-      expect(labels, contains('お気に入り'));
-      expect(labels, contains('ブックマーク'));
+      expect(labels, contains('いいね'));
+      expect(labels, contains('投稿を保存'));
     });
 
     test('両方無ければ区切り線だけが残らない', () {
@@ -274,8 +277,8 @@ void main() {
         supportsBookmark: false,
       );
 
-      expect(labelsOf(entries), isNot(contains('お気に入り')));
-      expect(labelsOf(entries), isNot(contains('ブックマーク')));
+      expect(labelsOf(entries), isNot(contains('いいね')));
+      expect(labelsOf(entries), isNot(contains('投稿を保存')));
       expect(
         entries.last,
         isNot(isA<MenuGroupSeparator>()),

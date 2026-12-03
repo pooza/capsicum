@@ -9,9 +9,13 @@ typedef ListSettingsChange = ({
 });
 
 /// 返信の範囲の表示名。
+///
+/// ⚠ 返信の範囲とホームからの排他は Mastodon だけの項目なので、呼び名は
+/// Mastodon 5.0 の「カスタムフィード」で決め打ちする (#1373・`listLabelFrom`)。
+/// 「公開する」は Misskey だけの項目なので「リスト」のまま。
 const listRepliesPolicyLabels = {
   ListRepliesPolicy.followed: 'フォローしている人への返信',
-  ListRepliesPolicy.list: 'リストのメンバーへの返信',
+  ListRepliesPolicy.list: 'カスタムフィードのメンバーへの返信',
   ListRepliesPolicy.none: '表示しない',
 };
 
@@ -75,7 +79,10 @@ class _ListSettingsDialogState extends State<_ListSettingsDialog> {
             if (_repliesPolicy != null) ...[
               Padding(
                 padding: const EdgeInsets.fromLTRB(24, 0, 24, 4),
-                child: Text('このリストに表示する返信', style: theme.textTheme.labelLarge),
+                child: Text(
+                  'このカスタムフィードに表示する返信',
+                  style: theme.textTheme.labelLarge,
+                ),
               ),
               for (final policy in ListRepliesPolicy.values)
                 ListTile(
@@ -94,8 +101,9 @@ class _ListSettingsDialogState extends State<_ListSettingsDialog> {
               SwitchListTile(
                 contentPadding: const EdgeInsets.symmetric(horizontal: 24),
                 title: const Text('メンバーの投稿をホームに表示しない'),
-                // ⚠ リストではなくホームの見え方を変える設定なので、言葉で断る。
-                subtitle: const Text('このリストに入れた人の投稿が、ホームのタイムラインに出なくなります'),
+                // ⚠ カスタムフィードではなくホームの見え方を変える設定なので、
+                // 言葉で断る。
+                subtitle: const Text('このカスタムフィードに入れた人の投稿が、ホームのタイムラインに出なくなります'),
                 value: _exclusive!,
                 onChanged: (v) => setState(() => _exclusive = v),
               ),

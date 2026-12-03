@@ -20,12 +20,22 @@ const _mastodonForks = {
 /// NodeInfo で読めたソフトウェア名（host → 小文字の名前）(#1337)。
 ///
 /// ⚠ Sentry で、Mastodon の一種として動いているフォーク（Akkoma など）の失敗を
-/// 本家と見分けるため。セッションの復元で全アカウントの host を probe するので、
-/// 起動の後はここに載っている。種別が分からなかった名前も覚える。
+/// 本家と見分けるため。Akkoma 系かで UI の振る舞いも分ける（[isAkkomaFamily]・
+/// お知らせのリアクション #1418・アイコンの形 #1437）。セッションの復元で全アカウントの
+/// host を probe するので、起動の後はここに載っている。種別が分からなかった名前も覚える。
 final _knownSoftwareNames = <String, String>{};
 
 /// [host] について、これまでに NodeInfo で読めたソフトウェア名。無ければ null。
 String? knownSoftwareName(String host) => _knownSoftwareNames[host];
+
+/// Akkoma 系（Pleroma 系）のソフトウェア名。Mastodon の一種として同じアダプタで
+/// 動くが、口や見た目が Mastodon と違うところを分けるのに使う。
+const _akkomaFamily = {'akkoma', 'pleroma'};
+
+/// NodeInfo の名前 [softwareName] が Akkoma 系か。⚠ 名前が分からない（probe が
+/// 失敗した・まだ読めていない）ときは false（Mastodon として扱う）。
+bool isAkkomaFamily(String? softwareName) =>
+    _akkomaFamily.contains(softwareName);
 
 const _misskeyForks = {
   'misskey',

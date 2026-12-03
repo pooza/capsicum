@@ -8,6 +8,7 @@ import '../util/deck_navigation.dart';
 import '../widget/bottom_safe_area.dart';
 import '../widget/cursor_paged_list_view.dart';
 import '../widget/emoji_text.dart';
+import '../widget/remote_user_list_hint.dart';
 import '../widget/user_avatar.dart';
 
 enum UserListType { followers, following, favouritedBy, rebloggedBy }
@@ -19,12 +20,27 @@ class UserListScreen extends StatelessWidget {
   final String title;
   final UserListFetcher fetcher;
 
-  const UserListScreen({super.key, required this.title, required this.fetcher});
+  /// 一覧が揃わないことがある投稿の出どころ (#1432)。null なら注記を出さない。
+  final RemoteUserListOrigin? remoteOrigin;
+
+  const UserListScreen({
+    super.key,
+    required this.title,
+    required this.fetcher,
+    this.remoteOrigin,
+  });
 
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(title: Text(title)),
-    body: UserListView(fetcher: fetcher),
+    body: switch (remoteOrigin) {
+      final origin? => UserListView.remote(
+        fetcher: fetcher,
+        label: title,
+        origin: origin,
+      ),
+      null => UserListView(fetcher: fetcher),
+    },
   );
 }
 
@@ -46,12 +62,36 @@ class UserListView extends ConsumerWidget {
   /// 各行の末尾に置く widget（解除ボタン等）。省略時は何も置かない。
   final Widget Function(User user)? trailingBuilder;
 
+  /// 末尾の注記 (#1432)。[CursorPagedListView.footer] へそのまま渡す。
+  final Widget? footer;
+
+  /// 空のときに [emptyMessage] の代わりに出すもの (#1432)。
+  final Widget? emptyPlaceholder;
+
   const UserListView({
     super.key,
     required this.fetcher,
     this.emptyMessage = 'ユーザーはいません',
     this.trailingBuilder,
+    this.footer,
+    this.emptyPlaceholder,
   });
+
+  /// リモートの投稿の、お気に入り / ブーストした人 (#1432)。
+  ///
+  /// ⚠ **空でも「いません」と言わない。**件数は元のサーバーの申告値、一覧は自分の
+  /// サーバーが知っている人だけなので、空は「いない」を意味しない。
+  UserListView.remote({
+    Key? key,
+    required UserListFetcher fetcher,
+    required String label,
+    required RemoteUserListOrigin origin,
+  }) : this(
+         key: key,
+         fetcher: fetcher,
+         footer: RemoteUserListHint(label: label, origin: origin),
+         emptyPlaceholder: RemoteUserListHint(label: label, origin: origin),
+       );
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -73,6 +113,8 @@ class UserListView extends ConsumerWidget {
         enrich: (ref, users) =>
             ref.read(isCatEnricherProvider).enrichUsers(users),
         emptyMessage: emptyMessage,
+        footer: footer,
+        emptyPlaceholder: emptyPlaceholder,
         itemBuilder: (context, user) => ListTile(
           onTap: () => openProfile(context, user),
           leading: UserAvatar(user: user, size: 40),

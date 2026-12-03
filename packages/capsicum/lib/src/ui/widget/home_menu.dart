@@ -11,10 +11,8 @@ import '../../model/account.dart';
 import '../../model/deck_column.dart';
 import '../../provider/account_manager_provider.dart';
 import '../../provider/deck_provider.dart';
-import '../../provider/list_provider.dart';
 import '../../provider/platform_providers.dart';
 import '../../provider/preferences_provider.dart';
-import '../../provider/server_config_provider.dart';
 import '../../provider/supporter_purchase_provider.dart';
 import '../../provider/timeline_provider.dart';
 import '../../service/resident_mode_service.dart';
@@ -76,7 +74,8 @@ class HomeNavItem {
 /// ⚠ **ここはルートのスコープ**（メニューバーは ShellRoute に常駐している）。
 /// 種別のラベルはそのカラムのアカウントのアダプタで決めるが、[allLists] と
 /// `tabLabel` が読む設定系 provider は**現在のアカウントのもの**になる。
-/// 別アカウントのリストのカラムは名前が引けず id になる —— 見出し（カラムの中は
+/// 別アカウントのリストのカラムは一覧から引けず、保存した名前（無ければ id）に
+/// なる —— 見出し（カラムの中は
 /// 正しいスコープ）とは食い違うが、**メニューの 1 行のために全アカウントのリストを
 /// 取りに行くほうが高い**ので、ここは割り切る。チャンネルも同じで、別アカウントの
 /// カラムは現在のアカウントのサーバーへ引きに行って見つからず、id になる (#1296)。
@@ -240,7 +239,10 @@ List<HomeNavItem> buildHomeNavItems(
       ),
     ],
     HomeNavItem(
-      title: bookmarkLabelFrom(adapter),
+      title: BookmarkLabels.from(
+        adapter,
+        postLabel: postLabelFrom(mulukhiya),
+      ).list,
       icon: Icons.bookmark_outline,
       onSelected: () => act(() => context.push('/bookmarks')),
     ),
@@ -254,7 +256,7 @@ List<HomeNavItem> buildHomeNavItems(
         // FavoriteSupport と ReactionSupport を両方持つアダプターが入ると、
         // カウントチップ（provider 由来「リアクション」）とここ（直書き
         // 「お気に入り」）が同じ機能に別名を付ける。
-        title: favouriteLabelFrom(adapter),
+        title: favouritesListLabelFrom(adapter),
         icon: Icons.star_outline,
         onSelected: () => act(() => context.push('/favorites')),
       ),
@@ -277,7 +279,7 @@ List<HomeNavItem> buildHomeNavItems(
       ),
     if (adapter is ListSupport)
       HomeNavItem(
-        title: 'リスト',
+        title: listLabelFrom(adapter),
         icon: Icons.list,
         onSelected: () => act(() => showListChooser(timelineContext, ref)),
       ),
@@ -453,7 +455,6 @@ List<MenuSubmenuEntry> buildDesktopMenuModel(
   final visibleTabs = storageKey != null
       ? ref.watch(visibleTabsProvider(storageKey))
       : const <TabType>[];
-  final allLists = ref.watch(listsProvider).valueOrNull ?? const <PostList>[];
   final currentTab = ref.watch(selectedTabProvider);
   final hideLivecure = ref.watch(hideLivecureProvider);
   // 通知の絞り込みが効いているか (#1042)。メニューに ✓ を出すためだけに読む。
@@ -472,6 +473,14 @@ List<MenuSubmenuEntry> buildDesktopMenuModel(
   final deckColumns = inDeck
       ? ref.watch(deckColumnsProvider)
       : const <DeckColumn>[];
+  // 表示メニューのタブとデッキのカラムのラベル用。⚠ 引く条件は芯に寄せる
+  // （帯・見出しと揃える・#1428）。
+  final allLists = watchListsForLabels(
+    ref,
+    hasListTab:
+        visibleTabs.any((t) => t is ListTab) ||
+        deckColumns.any((c) => c.tab is ListTab),
+  );
   final focusedColumnId = ref.watch(deckFocusProvider).columnId;
   // ロックしていないカラムをまとめて閉じられるか (#1307)。
   final canCloseUnlocked = inDeck && canCloseUnlockedDeckColumns(ref);
@@ -1110,7 +1119,7 @@ Future<void> showClipList(BuildContext context, WidgetRef ref) async {
               dense: true,
               onTap: () {
                 Navigator.pop(context);
-                context.push('/clip/${clip.id}', extra: clip.name);
+                context.push('/clip/${clip.id}', extra: {'clip': clip});
               },
             ),
           if (clips.isEmpty)
@@ -1219,6 +1228,8 @@ Future<void> showListChooser(BuildContext context, WidgetRef ref) async {
   // アカウントになり、一覧を引いたアカウントとずれうる（リストの id は
   // サーバーローカル）。
   final listedFor = ref.read(currentAccountProvider)?.key;
+  // 「カスタムフィード」/「リスト」(#1373)。
+  final label = listLabelFrom(adapter);
 
   final List<PostList> lists;
   try {
@@ -1227,7 +1238,7 @@ Future<void> showListChooser(BuildContext context, WidgetRef ref) async {
     if (context.mounted) {
       ScaffoldMessenger.of(
         context,
-      ).showSnackBar(const SnackBar(content: Text('リストの取得に失敗しました')));
+      ).showSnackBar(SnackBar(content: Text('$labelの取得に失敗しました')));
     }
     return;
   }
@@ -1241,12 +1252,12 @@ Future<void> showListChooser(BuildContext context, WidgetRef ref) async {
         children: [
           Padding(
             padding: const EdgeInsets.all(16),
-            child: Text('リスト', style: Theme.of(context).textTheme.titleMedium),
+            child: Text(label, style: Theme.of(context).textTheme.titleMedium),
           ),
           if (lists.isEmpty)
-            const Padding(
-              padding: EdgeInsets.fromLTRB(16, 0, 16, 8),
-              child: Text('リストはありません'),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+              child: Text('$labelはありません'),
             )
           else
             for (final list in lists)
@@ -1263,7 +1274,7 @@ Future<void> showListChooser(BuildContext context, WidgetRef ref) async {
           const Divider(height: 1),
           ListTile(
             leading: const Icon(Icons.settings, size: 20),
-            title: const Text('リストを管理'),
+            title: Text('$labelを管理'),
             dense: true,
             onTap: () {
               Navigator.pop(context);

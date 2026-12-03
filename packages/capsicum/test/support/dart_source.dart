@@ -201,3 +201,27 @@ String? topLevelArgumentValue(String args, String name) {
   }
   return null;
 }
+
+/// [head]（`String name(` の形）で始まる関数の本体（`{` から対応する `}` まで）。
+/// 見つからなければ null。
+///
+/// ⚠ コメントと文字列を潰した（[maskComments] / [maskStrings]）ソースで数え、
+/// **潰したほうを返す**。文字列の中の `{` / `}` で対応がずれない（v2.15 の
+/// リリース前レビュー・#1428 で、ガードが自前で書いていたものを寄せた）。
+String? functionBody(String source, String head) {
+  final masked = maskStrings(maskComments(source));
+  final start = masked.indexOf(head);
+  if (start < 0) return null;
+  final open = masked.indexOf('{', start);
+  if (open < 0) return null;
+  var depth = 0;
+  for (var i = open; i < masked.length; i++) {
+    final c = masked[i];
+    if (c == '{') depth++;
+    if (c == '}') {
+      depth--;
+      if (depth == 0) return masked.substring(open, i + 1);
+    }
+  }
+  return null;
+}

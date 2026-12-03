@@ -48,7 +48,7 @@ class _BookmarkScreenState extends ConsumerState<BookmarkScreen> {
   );
 
   Widget _buildFiltered(BuildContext context) {
-    final title = ref.watch(bookmarkLabelProvider);
+    final title = ref.watch(bookmarkLabelsProvider).list;
     final emptyMessage = '$titleはありません';
     final bookmarks = ref.watch(bookmarkProvider);
 

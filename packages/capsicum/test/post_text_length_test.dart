@@ -89,6 +89,39 @@ void main() {
       expect(mastodon('https://example.com/a, https://example.org/b.'), 49);
     });
 
+    // #1436: 全角の句読点・括弧の後ろに文字が続いても、そこで URL を打ち切る
+    // （Mastodon 5.0 のフォーク pooza/mastodon#1024 と同じ）。⚠ 以前は空白まで
+    // 丸ごと 23 文字に縮めて**少なく数えていた**。
+    test('⚠ 全角の句読点・括弧の後ろに文字が続いても URL を打ち切る', () {
+      // URL (23) + '、次の文です' (6)
+      expect(mastodon('https://example.com/a、次の文です'), 29);
+      expect(mastodon('https://example.com/a。次の文です'), 29);
+      expect(mastodon('https://example.com/a！次の文です'), 29);
+      expect(mastodon('https://example.com/a：次の文です'), 29);
+      // URL (23) + '（補足）' (4)
+      expect(mastodon('https://example.com/a（補足）'), 27);
+      // URL (23) + '【告知】' (4)
+      expect(mastodon('https://example.com/a【告知】'), 27);
+    });
+
+    // #1436: 開いていない閉じ括弧は、末尾でなくても URL を終える（UTS #58）。
+    test('⚠ 開いていない閉じ括弧の後ろに文字が続いても URL を打ち切る', () {
+      // '(' (1) + URL (23) + ')を見て' (4)
+      expect(mastodon('(https://example.com/a)を見て'), 28);
+      // '[' (1) + URL (23) + ']です' (3)
+      expect(mastodon('[https://example.com/a]です'), 27);
+      // ⚠ URL の中で開いた括弧は対になれば URL の一部
+      expect(mastodon('https://ja.wikipedia.org/wiki/(x)を見て'), 23);
+      // ⚠ ホストの直後が `?` `#` でも打ち切る（v2.16 のレビュー）
+      expect(mastodon('(https://example.com?a=1)を見て'), 28);
+      expect(mastodon('(https://example.com#top)を見て'), 28);
+    });
+
+    test('かな・漢字と「・」は URL を打ち切らない（5.0 でもつながる）', () {
+      expect(mastodon('https://ja.wikipedia.org/wiki/プリキュア'), 23);
+      expect(mastodon('https://example.com/a・b'), 23);
+    });
+
     // ⚠ 括弧は釣り合いを見る。URL 自身が括弧を含む形（Wikipedia 等）がある。
     test('⚠ 閉じ括弧は釣り合っていれば URL の一部', () {
       // '(' (1) + URL (23) + ')' (1)

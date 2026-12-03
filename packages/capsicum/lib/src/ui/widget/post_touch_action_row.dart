@@ -9,6 +9,7 @@ import '../../constants.dart';
 import '../../provider/account_manager_provider.dart';
 import '../../provider/preferences_provider.dart';
 import '../../provider/server_config_provider.dart';
+import '../../util/action_labels.dart';
 import '../util/post_actions.dart';
 import '../util/post_scope_display.dart';
 import '../util/provider_scope_carrier.dart';
@@ -85,23 +86,25 @@ class PostTouchActionRow extends ConsumerWidget {
     }
     if (enabled.contains(PostTouchAction.favorite) &&
         adapter is FavoriteSupport) {
-      // 状態に応じて追加 / 解除をトグルする (#565)。
+      // 状態に応じて追加 / 解除をトグルする (#565)。呼び名は
+      // [favouriteLabelFrom] が正本（Mastodon 5.0 の「いいね」・#1373）。
+      final favoriteLabel = favouriteLabelFrom(adapter);
       if (targetPost.favourited) {
-        add(Icons.star, 'お気に入りを解除', () {
+        add(Icons.star, '$favoriteLabelを解除', () {
           _runAction(
             ref,
             messenger,
             () => (adapter as FavoriteSupport).unfavoritePost(targetPost.id),
-            'お気に入りを解除しました',
+            '$favoriteLabelを解除しました',
           );
         });
       } else {
-        add(Icons.star_outline, 'お気に入り', () {
+        add(Icons.star_outline, favoriteLabel, () {
           _runAction(
             ref,
             messenger,
             () => (adapter as FavoriteSupport).favoritePost(targetPost.id),
-            'お気に入りに追加しました',
+            '$favoriteLabelしました',
           );
         });
       }
@@ -114,24 +117,25 @@ class PostTouchActionRow extends ConsumerWidget {
     }
     if (enabled.contains(PostTouchAction.bookmark) &&
         adapter is BookmarkSupport) {
-      // 状態に応じてトグルする。ラベルの由来は [bookmarkLabelProvider] (#855)。
-      final bookmarkLabel = ref.read(bookmarkLabelProvider);
+      // 状態に応じてトグルする。文言の由来は [bookmarkLabelsProvider]
+      // (#855 / #1373)。
+      final labels = ref.read(bookmarkLabelsProvider);
       if (targetPost.bookmarked) {
-        add(Icons.bookmark, '$bookmarkLabelを解除', () {
+        add(Icons.bookmark, labels.remove, () {
           _runAction(
             ref,
             messenger,
             () => (adapter as BookmarkSupport).unbookmarkPost(targetPost.id),
-            '$bookmarkLabelを解除しました',
+            labels.removed,
           );
         });
       } else {
-        add(Icons.bookmark_outline, bookmarkLabel, () {
+        add(Icons.bookmark_outline, labels.action, () {
           _runAction(
             ref,
             messenger,
             () => (adapter as BookmarkSupport).bookmarkPost(targetPost.id),
-            '$bookmarkLabelに追加しました',
+            labels.added,
           );
         });
       }

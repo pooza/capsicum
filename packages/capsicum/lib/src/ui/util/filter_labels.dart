@@ -13,7 +13,9 @@ String filterContextLabel(FilterContext context) => switch (context) {
 
 /// 適用先の補足。capsicum の画面名で、どこに効くかを書く。
 String filterContextHint(FilterContext context) => switch (context) {
-  FilterContext.home => 'ホーム・リスト・ブックマーク・お気に入り',
+  // capsicum の画面名（Mastodon 5.0 の呼び名・#1373）。⚠ 上の表示名は上流の
+  // ja.yml に揃える側で、5.0.0 でも「ホームおよびリスト」のまま。
+  FilterContext.home => 'ホーム・カスタムフィード・保存した投稿・いいねした投稿',
   FilterContext.notifications => 'メンション・引用などの通知',
   // ⚠ DM も public に対応させている（Mastodon Web の `utils/filters.ts` と
   // 同じ・`filterContextForTimeline`）。フィルターは Mastodon だけなので表記も

@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../provider/account_manager_provider.dart';
+import '../../util/action_labels.dart';
 import '../../util/user_acct.dart';
 import '../widget/bottom_safe_area.dart';
 import '../widget/emoji_text.dart';
@@ -223,7 +224,8 @@ class _ListMembersScreenState extends ConsumerState<ListMembersScreen> {
                             ? const Icon(Icons.check, color: Colors.grey)
                             : IconButton(
                                 icon: const Icon(Icons.add),
-                                tooltip: 'リストに追加',
+                                tooltip:
+                                    '${listLabelFrom(ref.read(currentAdapterProvider))}に追加',
                                 onPressed: () =>
                                     _addMember(user, setSheetState),
                               ),

@@ -101,25 +101,19 @@ final reblogLabelProvider = Provider<String>(
   dependencies: [currentMulukhiyaProvider, currentAdapterProvider],
 );
 
-/// The label to use for "bookmark" actions.
+/// 保存（Mastodon のブックマーク）/ お気に入り（Misskey）の文言 (#1373)。
 ///
-/// ⚠ **Misskey の「お気に入り」は意味的に Mastodon のブックマーク相当**で、
-/// Mastodon の「お気に入り」(`FavoriteSupport`) とは別機能（docs/CLAUDE.md の
-/// 機能マッピング）。ラベルだけ `ReactionSupport` の有無で切り替える。
-///
-/// この三項式は 7 箇所へ写されていて、[postLabelProvider] /
-/// [reblogLabelProvider] / [favouriteLabelProvider] と同型なのに **bookmark
-/// だけ provider が無かった** (#982)。
-final bookmarkLabelProvider = Provider<String>(
-  (ref) => bookmarkLabelFrom(ref.watch(currentAdapterProvider)),
-  dependencies: [currentAdapterProvider],
+/// ⚠ 呼び名と文の組み立ては [BookmarkLabels] が正本。この三項式は 7 箇所へ
+/// 写されていて、[postLabelProvider] / [reblogLabelProvider] /
+/// [favouriteLabelProvider] と同型なのに **bookmark だけ provider が無かった**
+/// (#982)。
+final bookmarkLabelsProvider = Provider<BookmarkLabels>(
+  (ref) => BookmarkLabels.from(
+    ref.watch(currentAdapterProvider),
+    postLabel: ref.watch(postLabelProvider),
+  ),
+  dependencies: [currentAdapterProvider, postLabelProvider],
 );
-
-/// [bookmarkLabelProvider] の中身。現在のアカウント以外のアダプターで呼び名を
-/// 決めるとき（デッキのメニューバーがフォーカス中のカラムのアカウントで組む・
-/// #1367）に使う。
-String bookmarkLabelFrom(Object? adapter) =>
-    adapter is ReactionSupport ? 'お気に入り' : 'ブックマーク';
 
 /// The label to use for "favourite/reaction" actions.
 ///

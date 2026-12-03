@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../provider/account_manager_provider.dart';
 import '../../provider/list_provider.dart';
+import '../../util/action_labels.dart';
 import '../util/scroll_thresholds.dart';
 import '../widget/bottom_safe_area.dart';
 import '../widget/filter_scope.dart';
@@ -81,7 +82,9 @@ class _ListTimelineScreenState extends ConsumerState<ListTimelineScreen> {
 
     return Scaffold(
       appBar: AppBar(
-        title: Text(widget.listName ?? 'リスト'),
+        title: Text(
+          widget.listName ?? listLabelFrom(ref.watch(currentAdapterProvider)),
+        ),
         backgroundColor: Theme.of(context).colorScheme.inversePrimary,
       ),
       body: BottomSafeArea(
