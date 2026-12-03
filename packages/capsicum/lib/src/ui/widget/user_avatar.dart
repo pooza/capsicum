@@ -1,17 +1,13 @@
 import 'dart:math' as math;
 
 import 'package:capsicum_backends/capsicum_backends.dart'
-    show knownSoftwareName;
+    show isAkkomaFamily, knownSoftwareName;
 import 'package:capsicum_core/capsicum_core.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../provider/account_manager_provider.dart';
 import '../../provider/preferences_provider.dart';
-
-/// 「自動」でもアイコンを角丸のままにするソフトウェア（NodeInfo の名前・#1437）。
-/// Mastodon の一種として同じアダプタで動くが、Web のアイコンは丸にしていない。
-const _squircleByDefaultSoftware = {'akkoma', 'pleroma'};
 
 /// 形状の設定が「自動」のとき、アイコンを丸にするか。
 ///
@@ -29,7 +25,9 @@ bool isCircleAvatarByDefault({
 }) {
   if (isCat || adapter is ReactionSupport) return true;
   if (adapter == null) return false;
-  return !_squircleByDefaultSoftware.contains(softwareName);
+  // Akkoma 系は Mastodon の一種として同じアダプタで動くが、Web のアイコンは丸に
+  // していない（pooza が確認・#1437）。
+  return !isAkkomaFamily(softwareName);
 }
 
 class UserAvatar extends ConsumerWidget {

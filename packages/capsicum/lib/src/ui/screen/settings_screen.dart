@@ -128,8 +128,8 @@ class SettingsScreen extends ConsumerWidget {
             if (!isDesktop && updateCheckSupported)
               SwitchListTile(
                 secondary: const Icon(Icons.system_update),
-                title: const Text('起動時に新しい版を確認'),
-                subtitle: const Text('Google Play に新しい版があれば知らせます'),
+                title: const Text('起動時に新しいバージョンを確認'),
+                subtitle: const Text('Google Play に新しいバージョンがあれば通知します'),
                 value: ref.watch(updateCheckEnabledProvider),
                 onChanged: (value) => ref
                     .read(updateCheckEnabledProvider.notifier)

@@ -121,13 +121,17 @@ class InfoBotFollowKeeper {
       debugLogException('capsicum: info_bot follow failed', e);
       // フォローがずっと断られている状態が現場で分かるように残す（#1428）。
       // ⚠ 1 アカウントにつき起動 1 回（控えで止まる）なので量は小さい。
-      reportOpFailure(
-        tagKey: 'info_bot.op',
-        operation: 'ensure_follow',
-        error: e,
-        stackTrace: st,
-        account: account,
-      );
+      // ⚠ 回線の失敗は送らない（#1246 と同じ・起動直後の揺れがアカウントの数だけ
+      // error になる。次の起動でまた試す）。v2.16 のレビュー。
+      if (!isConnectionLevelFailure(e)) {
+        reportOpFailure(
+          tagKey: 'info_bot.op',
+          operation: 'ensure_follow',
+          error: e,
+          stackTrace: st,
+          account: account,
+        );
+      }
     }
   }
 

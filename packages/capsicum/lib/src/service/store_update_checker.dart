@@ -82,14 +82,14 @@ class StoreUpdateChecker {
   /// In-App Updates は versionCode しか返さない）。
   @visibleForTesting
   static final windowsNotice = UpdateInfo(
-    message: 'Microsoft Store に新しい版があります',
+    message: 'Microsoft Store に新しいバージョンがあります',
     actionLabel: 'ストアを開く',
     url: Uri.parse('ms-windows-store://pdp/?productid=$windowsProductId'),
   );
 
   @visibleForTesting
   static final androidNotice = UpdateInfo(
-    message: 'Google Play に新しい版があります',
+    message: 'Google Play に新しいバージョンがあります',
     actionLabel: 'ストアを開く',
     url: Uri.parse(
       'https://play.google.com/store/apps/details?id=$androidPackage',

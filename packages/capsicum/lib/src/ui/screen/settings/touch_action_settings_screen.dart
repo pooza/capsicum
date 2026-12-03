@@ -17,6 +17,7 @@ class TouchActionSettingsScreen extends ConsumerWidget {
     // ⚠ 「ブースト」「リノート」を直書きしない (#1027-C2 / #1144)。キュアスタ！では
     // 「リキュア！」で、この画面だけ他の全 UI と食い違っていた。
     final reblogLabel = ref.watch(reblogLabelProvider);
+    final postLabel = ref.watch(postLabelProvider);
 
     return Scaffold(
       appBar: AppBar(
@@ -36,7 +37,7 @@ class TouchActionSettingsScreen extends ConsumerWidget {
           ),
           for (final action in PostTouchAction.values)
             SwitchListTile(
-              title: Text(_label(action, reblogLabel)),
+              title: Text(_label(action, reblogLabel, postLabel)),
               subtitle: _subtitle(action) != null
                   ? Text(_subtitle(action)!)
                   : null,
@@ -50,13 +51,13 @@ class TouchActionSettingsScreen extends ConsumerWidget {
     );
   }
 
-  String _label(PostTouchAction action, String reblogLabel) {
+  String _label(PostTouchAction action, String reblogLabel, String postLabel) {
     return switch (action) {
       PostTouchAction.reply => '返信',
       // Mastodon 5.0 の呼び名 (#1373)。
       PostTouchAction.favorite => 'いいね',
       PostTouchAction.reaction => 'リアクション',
-      PostTouchAction.bookmark => '投稿を保存',
+      PostTouchAction.bookmark => '$postLabelを保存',
       PostTouchAction.boost => reblogLabel,
       PostTouchAction.quote => '引用',
     };

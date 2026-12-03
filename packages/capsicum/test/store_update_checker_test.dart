@@ -39,7 +39,7 @@ void main() {
       final info = await StoreUpdateChecker.check();
 
       expect(calls, ['checkAppUpdate']);
-      expect(info?.message, 'Microsoft Store に新しい版があります');
+      expect(info?.message, 'Microsoft Store に新しいバージョンがあります');
       expect(info?.actionLabel, 'ストアを開く');
       expect(
         info?.url.toString(),
@@ -74,7 +74,7 @@ void main() {
 
       final info = await StoreUpdateChecker.check();
 
-      expect(info?.message, 'Google Play に新しい版があります');
+      expect(info?.message, 'Google Play に新しいバージョンがあります');
       expect(info?.actionLabel, 'ストアを開く');
       expect(
         info?.url.toString(),

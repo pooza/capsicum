@@ -1,7 +1,7 @@
 import 'dart:async';
 
 import 'package:capsicum_backends/capsicum_backends.dart'
-    show knownSoftwareName;
+    show isAkkomaFamily, knownSoftwareName;
 import 'package:capsicum_core/capsicum_core.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -18,9 +18,6 @@ import '../util/fediverse_link.dart';
 import '../util/hashtag_actions.dart';
 import 'content_parser.dart';
 import 'reaction_picker_sheet.dart';
-
-/// お知らせのリアクションの口を持たないソフトウェア（NodeInfo の名前）。
-const _noAnnouncementReactions = {'akkoma', 'pleroma'};
 
 class AnnouncementTile extends ConsumerStatefulWidget {
   final Announcement announcement;
@@ -215,9 +212,7 @@ class _AnnouncementTileState extends ConsumerState<AnnouncementTile> {
     // ⚠ Akkoma はお知らせのリアクションの口を持たない（`reactions_allowed` も
     // 返さないので、capsicum では「付けられる」に倒れて押すと失敗していた・
     // #1418）。Mastodon の一種として同じアダプタで動いているので、名前で外す。
-    if (_noAnnouncementReactions.contains(
-      knownSoftwareName(account.key.host),
-    )) {
+    if (isAkkomaFamily(knownSoftwareName(account.key.host))) {
       return const SizedBox.shrink();
     }
     final allowed = announcement.reactionsAllowed;

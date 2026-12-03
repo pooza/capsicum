@@ -136,7 +136,16 @@ final _mentionPattern = RegExp(
 /// ⚠ 括弧の対は**途中のどこで開いたか**で見る（`wiki/(x)` は URL の一部）。
 String _cutAtUnbalancedCloser(String url) {
   const opening = {')': '(', ']': '[', '}': '{'};
-  final pathStart = url.indexOf('/', url.indexOf('://') + 3);
+  // ⚠ ホストの後は `/` だけでなく `?` `#` でも始まりうる（`_urlPattern` と同じ・
+  // UTS #58 は path・query・fragment のどれでも括弧の対を見る）。v2.16 のレビュー。
+  final hostStart = url.indexOf('://') + 3;
+  var pathStart = -1;
+  for (var i = hostStart; i < url.length; i++) {
+    if ('/?#'.contains(url[i])) {
+      pathStart = i;
+      break;
+    }
+  }
   if (pathStart < 0) return url;
   final stack = <String>[];
   for (var i = pathStart; i < url.length; i++) {

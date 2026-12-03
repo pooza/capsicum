@@ -112,6 +112,9 @@ void main() {
       expect(mastodon('[https://example.com/a]です'), 27);
       // ⚠ URL の中で開いた括弧は対になれば URL の一部
       expect(mastodon('https://ja.wikipedia.org/wiki/(x)を見て'), 23);
+      // ⚠ ホストの直後が `?` `#` でも打ち切る（v2.16 のレビュー）
+      expect(mastodon('(https://example.com?a=1)を見て'), 28);
+      expect(mastodon('(https://example.com#top)を見て'), 28);
     });
 
     test('かな・漢字と「・」は URL を打ち切らない（5.0 でもつながる）', () {
