@@ -159,8 +159,8 @@ List<UnifiedAnnouncement> mergeUnifiedAnnouncements(
 ///
 /// ⚠⚠ **返ってきた順に出す**（#1419・「すべての通知」の #862 と同じ形）。全員を
 /// `Future.wait` で待つと、応答の重いサーバーが 1 台あるだけで、ほかのサーバーの
-/// お知らせも 1 件も出なかった。`build()` は「全員が待ち・一覧は空」ですぐ返し、
-/// 返ってきたアカウントの分から state を差し替える。
+/// お知らせも 1 件も出なかった。`build()` は「全員が待ち」ですぐ返し（一覧は初回は
+/// 空・作り直しでは前の回の結果）、返ってきたアカウントの分から state を差し替える。
 class UnifiedAnnouncementNotifier
     extends AutoDisposeAsyncNotifier<UnifiedAnnouncementState> {
   List<Account> _targets = const [];
@@ -176,6 +176,11 @@ class UnifiedAnnouncementNotifier
   /// 今の回の結果へ書き込まないように、始めたときの値と比べる。
   int _generation = 0;
 
+  /// (アカウント, お知らせ ID) ごとの、最後に押した付け外しの番号（v2.16 の
+  /// レビュー）。⚠ 素早く 2 回押すと、先に押した分の取り直しが後から着いて、
+  /// 後に押した分の値を上書きする。巻き戻し・取り直しは最後に押した分だけが行う。
+  final _reactionTaps = <(AccountKey, String), int>{};
+
   @override
   Future<UnifiedAnnouncementState> build() async {
     final generation = ++_generation;
@@ -185,10 +190,25 @@ class UnifiedAnnouncementNotifier
     final accounts = ref.watch(
       accountManagerProvider.select((state) => state.accounts),
     );
+    final previousTargets = _targets;
+    final previousResults = _results;
     final targets = _targets = announcementAccountsByHost(
       accounts,
     ).values.expand((e) => e).toList();
-    _results = List<List<Announcement>?>.filled(targets.length, null);
+    // ⚠⚠ 対象のアカウントが前の回と同じなら、前の結果を出したまま取り直す
+    // （v2.16 のレビュー）。捨てると、既読を押す・前面へ戻る・15 分ごとの取り直しの
+    // たびに一覧が空になり、スクロールが先頭へ戻る（旧版の FutureProvider は前の値を
+    // 出し続けていた）。返ってきたアカウントの分から差し替え、落ちたら消す。
+    final sameTargets =
+        previousTargets.length == targets.length &&
+        previousResults.length == targets.length &&
+        [
+          for (var i = 0; i < targets.length; i++)
+            previousTargets[i].key == targets[i].key,
+        ].every((same) => same);
+    _results = sameTargets
+        ? List<List<Announcement>?>.of(previousResults)
+        : List<List<Announcement>?>.filled(targets.length, null);
     _settled = List<bool>.filled(targets.length, false);
     _failures = [];
     _reported = false;
@@ -206,6 +226,7 @@ class UnifiedAnnouncementNotifier
     });
 
     return UnifiedAnnouncementState(
+      items: mergeUnifiedAnnouncements(targets, _results),
       pendingAccounts: List.of(targets),
       totalAccounts: targets.length,
     );
@@ -225,6 +246,8 @@ class UnifiedAnnouncementNotifier
     }
     if (_generation != generation) return;
     if (error != null) {
+      // 前の回から引き継いだ結果を出し続けない（取れなかったサーバーとして出す）。
+      _results[i] = null;
       _failures.add((
         account: account,
         error: error,
@@ -293,6 +316,11 @@ class UnifiedAnnouncementNotifier
     }
     if (original == null) return;
 
+    final tapKey = (account.key, id);
+    final tap = (_reactionTaps[tapKey] ?? 0) + 1;
+    _reactionTaps[tapKey] = tap;
+    bool isLatestTap() => _reactionTaps[tapKey] == tap;
+
     void replace(Announcement Function(Announcement) update) {
       if (_generation != generation) return;
       final list = _results[i];
@@ -314,8 +342,11 @@ class UnifiedAnnouncementNotifier
       }
     } catch (e, st) {
       // ⚠ その 1 件だけ戻す（付け外しの間に入った別の変更を巻き戻さない）。
+      // ⚠ 後から押した分があれば戻さない（その分の楽観値を消さない）。
       final before = original;
-      replace((a) => a.copyWith(reactions: before.reactions));
+      if (isLatestTap()) {
+        replace((a) => a.copyWith(reactions: before.reactions));
+      }
       reportOpFailure(
         tagKey: 'announcement.op',
         operation: add ? 'unified_add_reaction' : 'unified_remove_reaction',
@@ -326,9 +357,12 @@ class UnifiedAnnouncementNotifier
       rethrow;
     }
     // サーバーの値でリアクションだけ差し替える。取れなければ楽観値のまま。
+    // ⚠ 後から押した分があれば、そちらの取り直しに任せる（古い値で上書きしない）。
+    if (!isLatestTap()) return;
     try {
       final refreshed = await (adapter as AnnouncementSupport)
           .getAnnouncements();
+      if (!isLatestTap()) return;
       for (final a in refreshed) {
         if (a.id == id) {
           replace((current) => current.copyWith(reactions: a.reactions));

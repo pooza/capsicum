@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:capsicum/src/model/account.dart';
 import 'package:capsicum/src/model/account_key.dart';
 import 'package:capsicum/src/provider/account_manager_provider.dart';
@@ -46,6 +48,30 @@ class _Adapter extends Mock
             : a,
     ];
   }
+
+  @override
+  Future<void> removeAnnouncementReaction(String id, String name) async {}
+}
+
+/// 取り直しの応答を、テストが好きな順で返せるアダプタ。
+class _GatedAdapter extends Mock
+    implements
+        DecentralizedBackendAdapter,
+        AnnouncementSupport,
+        AnnouncementReactionSupport {
+  bool gated = false;
+  final fetches = <Completer<List<Announcement>>>[];
+
+  @override
+  Future<List<Announcement>> getAnnouncements() {
+    if (!gated) return Future.value([_ann('x')]);
+    final fetch = Completer<List<Announcement>>();
+    fetches.add(fetch);
+    return fetch.future;
+  }
+
+  @override
+  Future<void> addAnnouncementReaction(String id, String name) async {}
 
   @override
   Future<void> removeAnnouncementReaction(String id, String name) async {}
@@ -198,6 +224,48 @@ void main() {
 
       expect(itemOf('y').announcementFor(twoAccount).reactions, isEmpty);
     });
+  });
+
+  test('⚠⚠ 素早く 2 回押しても、先に押した分の取り直しで上書きしない（v2.16 のレビュー）', () async {
+    final adapter = _GatedAdapter();
+    final account = _account('me', 'one.example', adapter);
+    final container = ProviderContainer(
+      overrides: [
+        accountManagerProvider.overrideWith(
+          () => _AccountNotifier([account], account),
+        ),
+      ],
+    );
+    addTearDown(container.dispose);
+    await settle(container);
+    adapter.gated = true;
+    final notifier = container.read(unifiedAnnouncementProvider.notifier);
+
+    final first = notifier.toggleReaction(account, 'x', 'tada', add: true);
+    final second = notifier.toggleReaction(account, 'x', 'tada', add: false);
+    await pumpEventQueue();
+
+    // 後に押した分（外した）の値を先に返し、先に押した分（付けた）の古い値を後から返す。
+    for (final fetch in adapter.fetches.reversed) {
+      fetch.complete(
+        fetch == adapter.fetches.last
+            ? [_ann('x')]
+            : [
+                _ann('x', const [
+                  AnnouncementReaction(name: 'tada', count: 1, me: true),
+                ]),
+              ],
+      );
+      await pumpEventQueue();
+    }
+    await Future.wait([first, second]);
+
+    final item = container
+        .read(unifiedAnnouncementProvider)
+        .requireValue
+        .items
+        .single;
+    expect(item.announcementFor(account).reactions, isEmpty);
   });
 
   group('タイル', () {

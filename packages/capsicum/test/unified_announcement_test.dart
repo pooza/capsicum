@@ -112,6 +112,63 @@ void main() {
       expect(first.totalAccounts, 1);
     });
 
+    test('⚠⚠ 取り直しの間も前の一覧を出し続ける（空にしない・v2.16 のレビュー）', () async {
+      final adapter = _Adapter();
+      final gate = Completer<List<Announcement>>();
+      var calls = 0;
+      when(() => adapter.getAnnouncements()).thenAnswer(
+        (_) => ++calls == 1
+            ? Future.value([_announcement('old', 1)])
+            : gate.future,
+      );
+      final container = containerFor([_account('a', 'one.example', adapter)]);
+      final states = <UnifiedAnnouncementState>[];
+      container.listen(unifiedAnnouncementProvider, (_, next) {
+        if (next case AsyncData(:final value)) states.add(value);
+      }, fireImmediately: true);
+      await settle(container);
+
+      container.invalidate(unifiedAnnouncementProvider);
+      await pumpEventQueue();
+
+      expect(calls, 2, reason: '取り直しは始まっている');
+      final during = states.last;
+      expect(during.isComplete, isFalse);
+      expect(during.items.map((i) => i.announcement.id), [
+        'old',
+      ], reason: '前の回の結果を出したまま待つ');
+
+      gate.complete([_announcement('new', 2)]);
+      await pumpEventQueue();
+      expect(states.last.items.map((i) => i.announcement.id), ['new']);
+    });
+
+    test('⚠ 取り直しで落ちたアカウントの、前の回の結果は消す', () async {
+      final ok = _Adapter();
+      final flaky = _Adapter();
+      var flakyCalls = 0;
+      when(
+        () => ok.getAnnouncements(),
+      ).thenAnswer((_) async => [_announcement('ok', 1)]);
+      when(() => flaky.getAnnouncements()).thenAnswer((_) async {
+        if (++flakyCalls > 1) throw StateError('down');
+        return [_announcement('flaky', 2)];
+      });
+      final container = containerFor([
+        _account('a', 'ok.example', ok),
+        _account('b', 'flaky.example', flaky),
+      ]);
+      final first = await settle(container);
+      expect(first.items.map((i) => i.announcement.id), ['flaky', 'ok']);
+
+      container.invalidate(unifiedAnnouncementProvider);
+      await pumpEventQueue();
+      final second = await settle(container);
+
+      expect(second.items.map((i) => i.announcement.id), ['ok']);
+      expect(second.failedHosts, ['flaky.example']);
+    });
+
     test('⚠⚠ 返ってきた順が入れ替わっても、束ねた結果は同じ', () async {
       // 同じお知らせを、本文（代表の値）が違う形で 2 つのアカウントが返す。
       Future<UnifiedAnnouncement> mergedWhen({required bool meFirst}) async {
