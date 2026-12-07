@@ -63,7 +63,8 @@ class _FavoritesScreenState extends ConsumerState<FavoritesScreen> {
   Widget _buildFiltered(BuildContext context) {
     final favorites = ref.watch(favoriteProvider);
     // ⚠ **文言を直書きしない (#1083-F)。**用語の正本は provider 側
-    // （#1027-C2）。現状の表示は直書きと一致するが、`FavoriteSupport` と
+    // （#1027-C2）。直書きすると、呼び名が変わったとき（#1373 で「お気に入り」→
+    // 「いいね」）にここだけ取り残されるうえ、`FavoriteSupport` と
     // `ReactionSupport` を両方持つアダプターが入ると、カウントチップ
     // （provider 由来「リアクション」）とこの画面が同じ機能に別名を付ける。
     // 見出しは一覧の呼び名（Mastodon 5.0 の「いいねした投稿」・#1373）。

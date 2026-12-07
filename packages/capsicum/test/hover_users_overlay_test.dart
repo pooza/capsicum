@@ -41,7 +41,7 @@ class _ChipState extends ConsumerState<_Chip> with HoverUsersOverlay {
   Widget build(BuildContext context) => MouseRegion(
     onEnter: (_) => hoverEnter(),
     onExit: (_) => hoverExit(),
-    child: const SizedBox(width: 80, height: 20, child: Text('お気に入り 4')),
+    child: const SizedBox(width: 80, height: 20, child: Text('いいね 4')),
   );
 }
 

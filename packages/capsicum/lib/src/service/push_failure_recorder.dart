@@ -1,8 +1,6 @@
-import 'dart:io';
-
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:shared_preferences_foundation/shared_preferences_foundation.dart';
 
+import 'app_group_preferences.dart';
 import 'notification_label_cache.dart';
 
 /// [PushFailureRecorder] が App Group / SharedPreferences に書き込む 1 スロット
@@ -56,13 +54,7 @@ class PushFailureRecorder {
   static const codeParseFailed = 'dispatch.parse_failed';
   static const codeHandlerFailed = 'bg_handler.failed';
 
-  static SharedPreferencesAsync _prefs() => SharedPreferencesAsync(
-    options: Platform.isIOS || Platform.isMacOS
-        ? SharedPreferencesAsyncFoundationOptions(
-            suiteName: NotificationLabelCache.appGroupId,
-          )
-        : const SharedPreferencesOptions(),
-  );
+  static SharedPreferencesAsync _prefs() => appGroupPreferences();
 
   /// 失敗を記録する。バックグラウンド isolate から呼ぶ前提。例外は握りつぶす
   /// （観測のための処理が通知本体を巻き込むことを避ける）。

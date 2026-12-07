@@ -41,20 +41,20 @@ void main() {
   group('titleWithRecipient', () {
     test('複数アカウントなら `見出し (@user@host)` にする', () {
       expect(
-        titleWithRecipient('お気に入り', 'alice@mstdn.example', multiAccount: true),
-        'お気に入り (@alice@mstdn.example)',
+        titleWithRecipient('いいね', 'alice@mstdn.example', multiAccount: true),
+        'いいね (@alice@mstdn.example)',
       );
     });
 
     test('1 アカウントなら見出しのまま', () {
       expect(
-        titleWithRecipient('お気に入り', 'alice@mstdn.example', multiAccount: false),
-        'お気に入り',
+        titleWithRecipient('いいね', 'alice@mstdn.example', multiAccount: false),
+        'いいね',
       );
     });
 
     test('宛先が空なら見出しのまま', () {
-      expect(titleWithRecipient('お気に入り', '', multiAccount: true), 'お気に入り');
+      expect(titleWithRecipient('いいね', '', multiAccount: true), 'いいね');
     });
 
     test('デスクトップの WebSocket 経路と同じ綴り（AccountKey.handle を括弧で添える）', () {

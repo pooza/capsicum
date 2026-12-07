@@ -1,7 +1,6 @@
-import 'dart:io';
-
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:shared_preferences_foundation/shared_preferences_foundation.dart';
+
+import 'app_group_preferences.dart';
 
 /// アカウント単位の通知ラベル（「ブースト/リノート/リキュア！」等と「投稿」）を
 /// プラットフォームごとに適切な永続化先へ焼くキャッシュ。
@@ -30,11 +29,7 @@ class NotificationLabelCache {
   static const _defaultReblog = 'ブースト';
   static const _defaultPost = '投稿';
 
-  static SharedPreferencesAsync _prefs() => SharedPreferencesAsync(
-    options: Platform.isIOS || Platform.isMacOS
-        ? SharedPreferencesAsyncFoundationOptions(suiteName: appGroupId)
-        : const SharedPreferencesOptions(),
-  );
+  static SharedPreferencesAsync _prefs() => appGroupPreferences();
 
   /// [account] は `username@host`。[reblogLabel] / [postLabel] はすでに
   /// 「mulukhiya.reblog_label → adapter 種別」の優先順位で解決済みの

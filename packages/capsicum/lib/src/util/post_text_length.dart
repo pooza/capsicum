@@ -167,13 +167,16 @@ String _cutAtUnbalancedCloser(String url) {
 
 /// 末尾に句読点や閉じ括弧が食い込んだぶんを URL から外す。
 ///
-/// `https://example.com/a。` の `。`、`(https://example.com/a)` の `)` は URL の
+/// `https://example.com/a.` の `.`、`(https://example.com/a)` の `)` は URL の
 /// 一部ではない。⚠ **括弧は釣り合いを見る** —— `https://ja.wikipedia.org/wiki/(x)`
 /// のように URL 自身が括弧を含む場合があるので、開き括弧より閉じ括弧が多いとき
 /// だけ落とす。
+///
+/// ⚠ 全角の句読点（`、。，．`）はここに無い。#1436 から [_urlPattern] がその手前で
+/// 打ち切るので、URL の末尾に来ない（v2.16 のレビュー・#1438）。
 String _withoutTrailingPunctuation(String url) {
   const closing = {')': '(', ']': '[', '}': '{', '>': '<'};
-  const punctuation = '.,;:!?\'"、。，．…';
+  const punctuation = '.,;:!?\'"…';
   var end = url.length;
   while (end > 0) {
     final ch = url[end - 1];
