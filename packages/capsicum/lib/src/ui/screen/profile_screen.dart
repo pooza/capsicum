@@ -1645,7 +1645,12 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen>
                     ref,
                     UserListTab(UserListKind.following, user.id),
                   ),
-                  child: _statItem(context, 'フォロー', user.followingCount),
+                  child: _statItem(
+                    context,
+                    'フォロー',
+                    user.followingCount,
+                    hidden: user.followingCountHidden,
+                  ),
                 ),
                 const SizedBox(width: 24),
                 GestureDetector(
@@ -1654,7 +1659,12 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen>
                     ref,
                     UserListTab(UserListKind.followers, user.id),
                   ),
-                  child: _statItem(context, 'フォロワー', user.followersCount),
+                  child: _statItem(
+                    context,
+                    'フォロワー',
+                    user.followersCount,
+                    hidden: user.followersCountHidden,
+                  ),
                 ),
               ],
             ],
@@ -2347,11 +2357,17 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen>
     }
   }
 
-  Widget _statItem(BuildContext context, String label, int count) {
+  /// ⚠ [hidden] は本人が数を隠している (#1446・Akkoma)。「0」と出さない。
+  Widget _statItem(
+    BuildContext context,
+    String label,
+    int count, {
+    bool hidden = false,
+  }) {
     return Column(
       children: [
         Text(
-          _formatCount(count),
+          hidden ? '非公開' : _formatCount(count),
           style: Theme.of(
             context,
           ).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold),

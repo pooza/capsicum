@@ -92,6 +92,12 @@ class User {
   final String? description;
   final int followersCount;
   final int followingCount;
+
+  /// フォロー数・フォロワー数を本人が隠しているか (#1446・Akkoma の
+  /// `pleroma.hide_follows(_count)`)。⚠ 隠すと数は 0 で来るので、「0 人」と
+  /// 出さず「非公開」と出す。Mastodon / Misskey は常に false。
+  final bool followingCountHidden;
+  final bool followersCountHidden;
   final int postCount;
   final bool isBot;
   final bool isCat;
@@ -221,6 +227,8 @@ class User {
     this.description,
     this.followersCount = 0,
     this.followingCount = 0,
+    this.followingCountHidden = false,
+    this.followersCountHidden = false,
     this.postCount = 0,
     this.isBot = false,
     this.isCat = false,
@@ -263,6 +271,8 @@ class User {
     description: description,
     followersCount: followersCount,
     followingCount: followingCount,
+    followingCountHidden: followingCountHidden,
+    followersCountHidden: followersCountHidden,
     postCount: postCount,
     isBot: isBot,
     isCat: isCat,

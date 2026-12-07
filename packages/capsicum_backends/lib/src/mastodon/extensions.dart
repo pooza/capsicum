@@ -28,6 +28,27 @@ PostScope? mastodonScopeFromVisibility(String? visibility) =>
     ? PostScope.public
     : mastodonVisibilityRosetta[visibility];
 
+/// ヘッダーの画像が「未設定のときの既定」か (#1362 / #1446)。
+///
+/// - Mastodon: `/headers/original/missing.png`（1×1 の透明な PNG）
+/// - Akkoma: `/images/banner.png`（未設定でもこれを返す・#1446）
+///
+/// どちらも Web 版と同じく「なし」として扱う。⚠ アバターの既定はそのまま出す。
+bool mastodonHeaderIsDefault(String header) =>
+    header.endsWith('/headers/original/missing.png') ||
+    header.endsWith('/images/banner.png');
+
+/// Akkoma で本人がフォロー数（[list] が `hide_follows`）・フォロワー数
+/// （`hide_followers`）を隠しているか (#1446)。
+///
+/// ⚠ Akkoma は「一覧を隠す」と「数を隠す」の**両方**が立つと数を 0 にする
+/// （`AccountView`）。本人には本当の数を返すので、0 のときだけ隠したと読む。
+bool akkomaCountHidden({
+  required int count,
+  required Map<String, dynamic>? pleroma,
+  required String list,
+}) => count == 0 && pleroma?['${list}_count'] == true && pleroma?[list] == true;
+
 /// 投稿の会話をミュートしているか (#1442)。
 ///
 /// ⚠⚠ **Akkoma の `muted` は「会話のミュート」または「投稿者のミュート」。**
@@ -76,14 +97,23 @@ extension CapsicumMastodonAccountExtension on MastodonAccount {
       // ヘッダーが未設定でも Mastodon は既定の画像（1×1 の透明な PNG）を返す。
       // Web 版の `nullIfMissing` と同じく「なし」として扱う (#1362)。
       // ⚠ アバターの missing.png は既定のアバターとして表示するので、そのまま。
-      bannerUrl: header.endsWith('/headers/original/missing.png')
-          ? null
-          : header,
+      bannerUrl: mastodonHeaderIsDefault(header) ? null : header,
       avatarDescription: avatarDescription,
       bannerDescription: headerDescription,
       description: note,
       followersCount: followersCount,
       followingCount: followingCount,
+      // ⚠ Akkoma は隠した数を 0 で返す (#1446)。
+      followingCountHidden: akkomaCountHidden(
+        count: followingCount,
+        pleroma: pleroma,
+        list: 'hide_follows',
+      ),
+      followersCountHidden: akkomaCountHidden(
+        count: followersCount,
+        pleroma: pleroma,
+        list: 'hide_followers',
+      ),
       postCount: statusesCount,
       isBot: bot ?? false,
       // 標準 Mastodon API の `group` boolean を優先。`actor_type` は REST
