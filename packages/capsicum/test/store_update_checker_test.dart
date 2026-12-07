@@ -105,4 +105,90 @@ void main() {
     expect(StoreUpdateChecker.isSupported, isFalse);
     expect(await StoreUpdateChecker.check(), isNull);
   });
+
+  group('#1438 失敗の計装（Windows の release ビルドだけ）', () {
+    final sent = <(String, int)>[];
+    final originalRelease = StoreUpdateChecker.isReleaseBuild;
+    final originalSend = StoreUpdateChecker.sendWarning;
+
+    setUp(() {
+      sent.clear();
+      StoreUpdateChecker.isReleaseBuild = () => true;
+      StoreUpdateChecker.sendWarning = (stage, hresult) =>
+          sent.add((stage, hresult));
+    });
+    tearDown(() {
+      StoreUpdateChecker.isReleaseBuild = originalRelease;
+      StoreUpdateChecker.sendWarning = originalSend;
+    });
+
+    test('Windows の exception は hresult を添えて送る', () async {
+      StoreUpdateChecker.platformOverride = TargetPlatform.windows;
+      answer(
+        windows,
+        (_) async => {
+          'available': false,
+          'stage': 'exception',
+          'hresult': -2143330041,
+        },
+      );
+      expect(await StoreUpdateChecker.check(), isNull);
+      expect(sent, [('exception', -2143330041)]);
+    });
+
+    test('Windows の timeout も送る', () async {
+      StoreUpdateChecker.platformOverride = TargetPlatform.windows;
+      answer(
+        windows,
+        (_) async => {'available': false, 'stage': 'timeout', 'hresult': 0},
+      );
+      await StoreUpdateChecker.check();
+      expect(sent, [('timeout', 0)]);
+    });
+
+    test('⚠ no_context と成功は送らない', () async {
+      StoreUpdateChecker.platformOverride = TargetPlatform.windows;
+      answer(
+        windows,
+        (_) async => {'available': false, 'stage': 'no_context', 'hresult': 0},
+      );
+      await StoreUpdateChecker.check();
+      answer(
+        windows,
+        (_) async => {'available': true, 'stage': 'ok', 'hresult': 0},
+      );
+      await StoreUpdateChecker.check();
+      expect(sent, isEmpty);
+    });
+
+    test('⚠ debug ビルドでは送らない', () async {
+      StoreUpdateChecker.isReleaseBuild = () => false;
+      StoreUpdateChecker.platformOverride = TargetPlatform.windows;
+      answer(
+        windows,
+        (_) async => {'available': false, 'stage': 'exception', 'hresult': 5},
+      );
+      await StoreUpdateChecker.check();
+      expect(sent, isEmpty);
+    });
+
+    test('⚠ Android の失敗は送らない（Play の無い端末で定常的に起きる）', () async {
+      StoreUpdateChecker.platformOverride = TargetPlatform.android;
+      answer(
+        android,
+        (_) async => {
+          'available': false,
+          'stage': 'failure',
+          'error': 'InstallException',
+        },
+      );
+      await StoreUpdateChecker.check();
+      answer(
+        android,
+        (_) async => {'available': false, 'stage': 'exception', 'error': 'X'},
+      );
+      await StoreUpdateChecker.check();
+      expect(sent, isEmpty);
+    });
+  });
 }

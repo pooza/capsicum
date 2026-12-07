@@ -162,4 +162,83 @@ void main() {
 
     expect(() => probeInstance(dio, _host), throwsA(isA<Exception>()));
   });
+
+  group('#1438 NodeInfo が読めなくても Akkoma 系を覚える', () {
+    test(
+      '⚠ /api/v1/instance の版から Akkoma を覚える（softwareName は null のまま）',
+      () async {
+        const host = 'akkoma-fallback.example';
+        const nodeInfo = 'https://$host/.well-known/nodeinfo';
+        const meta = 'https://$host/api/meta';
+        const instance = 'https://$host/api/v1/instance';
+        when(() => dio.get<dynamic>(nodeInfo)).thenThrow(
+          _err(
+            nodeInfo,
+            type: DioExceptionType.badResponse,
+            response: _resp(nodeInfo, 404, null),
+          ),
+        );
+        when(() => dio.post<dynamic>(meta, data: any(named: 'data'))).thenThrow(
+          _err(
+            meta,
+            type: DioExceptionType.badResponse,
+            response: _resp(meta, 404, null),
+          ),
+        );
+        when(() => dio.get<dynamic>(instance)).thenAnswer(
+          (_) async => _resp(instance, 200, {
+            'version': '2.7.2 (compatible; Akkoma 3.15.2)',
+          }),
+        );
+
+        expect(knownSoftwareName(host), isNull, reason: '前提: まだ覚えていない');
+        final result = await probeInstance(dio, host);
+
+        expect(result!.type, BackendType.mastodon);
+        expect(result.softwareName, isNull);
+        expect(knownSoftwareName(host), 'akkoma');
+        expect(isAkkomaFamily(knownSoftwareName(host)), isTrue);
+      },
+    );
+
+    test('Mastodon の版では覚えない', () async {
+      // 上の 'Misskey 非該当時は…' と同じ経路（版は 4.3.1）。
+      _stubNodeInfoMissing(dio);
+      when(
+        () => dio.post<dynamic>(_metaUrl, data: any(named: 'data')),
+      ).thenThrow(
+        _err(
+          _metaUrl,
+          type: DioExceptionType.badResponse,
+          response: _resp(_metaUrl, 404, null),
+        ),
+      );
+      when(
+        () => dio.get<dynamic>(_instanceUrl),
+      ).thenAnswer((_) async => _resp(_instanceUrl, 200, {'version': '4.3.1'}));
+
+      await probeInstance(dio, _host);
+
+      expect(knownSoftwareName(_host), isNull);
+    });
+
+    test('akkomaFamilyFromInstanceVersion の読み分け', () {
+      expect(
+        akkomaFamilyFromInstanceVersion('2.7.2 (compatible; Akkoma 3.15.2)'),
+        'akkoma',
+      );
+      expect(
+        akkomaFamilyFromInstanceVersion('2.7.2 (compatible; Pleroma 2.9.1)'),
+        'pleroma',
+      );
+      expect(akkomaFamilyFromInstanceVersion('4.7.6'), isNull);
+      expect(akkomaFamilyFromInstanceVersion('5.0.0+bshockdon'), isNull);
+      expect(akkomaFamilyFromInstanceVersion(null), isNull);
+      // 名前の一部に含むだけのものには当てない。
+      expect(
+        akkomaFamilyFromInstanceVersion('4.3.1 (compatible; Akkomania 1.0)'),
+        isNull,
+      );
+    });
+  });
 }
