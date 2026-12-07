@@ -133,6 +133,15 @@ class DisplaySettingsScreen extends ConsumerWidget {
                   .read(colorEmojiFallbackProvider.notifier)
                   .setEnabled(value),
             ),
+          ListTile(
+            title: const Text('動く画像'),
+            subtitle: Text(
+              '${_animatedImagePolicyLabel(ref.watch(animatedImagePolicyProvider))}'
+              '（アイコン・カスタム絵文字・添付の GIF など。止めると電池の持ちがよくなります）',
+            ),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => _showAnimatedImagePolicyDialog(context, ref),
+          ),
           SwitchListTile(
             title: const Text('MFM のアニメーションを再生'),
             subtitle: const Text(
@@ -248,6 +257,48 @@ class DisplaySettingsScreen extends ConsumerWidget {
             ),
           ),
         ],
+      ),
+    );
+  }
+
+  /// 「動く画像」の選択肢の名前 (#1427)。
+  String _animatedImagePolicyLabel(AnimatedImagePolicy policy) =>
+      switch (policy) {
+        AnimatedImagePolicy.auto => '自動（バッテリ動作中・省電力モードでは止める）',
+        AnimatedImagePolicy.always => '常に動かす',
+        AnimatedImagePolicy.never => '常に止める（カーソルを乗せている間は動かす）',
+      };
+
+  void _showAnimatedImagePolicyDialog(BuildContext context, WidgetRef ref) {
+    showDialog<void>(
+      context: context,
+      builder: (context) => Consumer(
+        builder: (context, ref, _) => SimpleDialog(
+          title: const Text('動く画像'),
+          children: [
+            RadioGroup<AnimatedImagePolicy>(
+              groupValue: ref.watch(animatedImagePolicyProvider),
+              onChanged: (value) {
+                if (value != null) {
+                  ref
+                      .read(animatedImagePolicyProvider.notifier)
+                      .setPolicy(value);
+                  Navigator.pop(context);
+                }
+              },
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  for (final policy in AnimatedImagePolicy.values)
+                    RadioListTile<AnimatedImagePolicy>(
+                      title: Text(_animatedImagePolicyLabel(policy)),
+                      value: policy,
+                    ),
+                ],
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }

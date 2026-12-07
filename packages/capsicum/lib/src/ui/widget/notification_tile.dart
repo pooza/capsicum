@@ -27,6 +27,7 @@ import '../util/provider_scope_carrier.dart';
 import '../util/reaction_acceptance.dart';
 import '../util/relative_time.dart';
 import '../util/visible_timeline.dart';
+import 'animated_image_gate.dart';
 import 'clip_add_sheet.dart';
 import 'content_parser.dart';
 import 'cross_account_boost.dart';
@@ -829,12 +830,15 @@ class _NotificationTileState extends ConsumerState<NotificationTile> {
     if (url != null) {
       return ConstrainedBox(
         constraints: const BoxConstraints(maxHeight: 18, maxWidth: 54),
-        child: Image.network(
-          url,
-          height: 18,
-          fit: BoxFit.contain,
-          errorBuilder: (_, _, _) =>
-              Text(reaction, style: const TextStyle(fontSize: 14)),
+        // 動く絵文字を設定と電源の状態に合わせて止める (#1427)。
+        child: AnimatedImageGate(
+          child: Image.network(
+            url,
+            height: 18,
+            fit: BoxFit.contain,
+            errorBuilder: (_, _, _) =>
+                Text(reaction, style: const TextStyle(fontSize: 14)),
+          ),
         ),
       );
     }

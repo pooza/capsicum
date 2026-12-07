@@ -122,6 +122,7 @@ const exportableSettings = <BackupSetting>[
   BackupSetting('hide_instance_ticker', BackupValueType.boolean),
   BackupSetting('hide_livecure', BackupValueType.boolean),
   BackupSetting('mfm_animation_enabled', BackupValueType.boolean),
+  BackupSetting('animated_image_policy', BackupValueType.text),
   BackupSetting('emoji_zero_width_space', BackupValueType.boolean),
   BackupSetting('color_emoji_fallback', BackupValueType.boolean),
   BackupSetting('user_hover_popup', BackupValueType.boolean),

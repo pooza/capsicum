@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../constants.dart';
 import '../../provider/preferences_provider.dart';
 import '../../util/emoji_url.dart';
+import 'animated_image_gate.dart';
 import 'reaction_picker_sheet.dart';
 
 /// chat メッセージの reaction を表示するバー (#612)。DM・ルーム双方の
@@ -142,11 +143,14 @@ class _ReactionChip extends StatelessWidget {
           emojis[shortcode] ??
           (host != null ? fallbackEmojiUrl(host, shortcode) : null);
       if (url != null) {
-        return Image.network(
-          url,
-          height: emojiSize,
-          fit: BoxFit.contain,
-          errorBuilder: (_, _, _) => _fallbackText(),
+        // 動く絵文字を設定と電源の状態に合わせて止める (#1427)。
+        return AnimatedImageGate(
+          child: Image.network(
+            url,
+            height: emojiSize,
+            fit: BoxFit.contain,
+            errorBuilder: (_, _, _) => _fallbackText(),
+          ),
         );
       }
       // URL を解決できなかったショートコードは、生のまま出すしかない fallback。

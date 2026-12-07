@@ -39,6 +39,7 @@ import '../util/relative_time.dart';
 import '../util/reply_compose_extra.dart';
 import '../util/sensitive_media.dart';
 import '../util/visible_timeline.dart';
+import 'animated_image_gate.dart';
 import 'clip_add_sheet.dart';
 import 'content_parser.dart';
 import 'cross_account_boost.dart';
@@ -3278,11 +3279,13 @@ class _QuoteCardState extends ConsumerState<_QuoteCard> {
                     onTap: () => openProfile(context, quote.author),
                     child: ClipRRect(
                       borderRadius: BorderRadius.circular(4),
-                      child: Image.network(
-                        quote.author.avatarUrl!,
-                        width: 16,
-                        height: 16,
-                        fit: BoxFit.cover,
+                      child: AnimatedImageGate(
+                        child: Image.network(
+                          quote.author.avatarUrl!,
+                          width: 16,
+                          height: 16,
+                          fit: BoxFit.cover,
+                        ),
                       ),
                     ),
                   ),
@@ -3588,12 +3591,16 @@ class _AttachmentThumbnailsState extends ConsumerState<_AttachmentThumbnails> {
         color: Theme.of(context).colorScheme.surfaceContainerHighest,
       );
     } else {
-      media = Image.network(
-        imageUrl,
-        fit: fit,
-        errorBuilder: (_, _, _) => Container(
-          color: Theme.of(context).colorScheme.surfaceContainerHighest,
-          child: const Icon(Icons.broken_image_outlined),
+      // 動く添付（GIF・Misskey の APNG / WebP）を設定と電源の状態に合わせて
+      // 止める (#1427)。開いたメディアビューアでは止めない。
+      media = AnimatedImageGate(
+        child: Image.network(
+          imageUrl,
+          fit: fit,
+          errorBuilder: (_, _, _) => Container(
+            color: Theme.of(context).colorScheme.surfaceContainerHighest,
+            child: const Icon(Icons.broken_image_outlined),
+          ),
         ),
       );
     }
