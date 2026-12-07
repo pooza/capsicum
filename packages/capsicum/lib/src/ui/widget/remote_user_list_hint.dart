@@ -42,19 +42,38 @@ RemoteUserListOrigin? remoteUserListOrigin(
   if (adapter == null || !userListMayBeIncomplete(adapter, tab)) return null;
   final domain = post.author.host;
   if (domain == null || domain == adapter.host) return null;
+  final url = switch (post.url) {
+    final url? => Uri.tryParse(url),
+    null => null,
+  };
   return RemoteUserListOrigin(
     domain: domain,
-    url: switch (post.url) {
-      final url? => Uri.tryParse(url),
-      null => null,
-    },
+    // ⚠ 文言は「<domain> で正確な情報を見る」なので、開く先が別のホストなら
+    // 入口を出さない（#1438）。`url` は相手のサーバーが申告した値で、文言の
+    // ホストと違う場所へ連れて行けてしまう。
+    url: url != null && urlBelongsToDomain(url, domain) ? url : null,
   );
+}
+
+/// [url] が [domain] のサーバーのページか (#1438)。http(s) で、ホストが一致するか、
+/// どちらかがもう一方のサブドメイン（アカウントのドメインと Web のホストを分けた
+/// 構成: `example.com` と `social.example.com`）のときだけ true。
+@visibleForTesting
+bool urlBelongsToDomain(Uri url, String domain) {
+  if (url.scheme != 'https' && url.scheme != 'http') return false;
+  final host = url.host.toLowerCase();
+  final d = domain.toLowerCase();
+  if (host.isEmpty) return false;
+  return host == d ||
+      host.endsWith('.$d') ||
+      // ⚠ 逆向きは、`com` のような 1 段のホストに当てない。
+      (host.contains('.') && d.endsWith('.$host'));
 }
 
 /// 「一覧は不正確な場合があります」の注記と、元のサーバーで見る入口 (#1432)。
 ///
 /// 文言は Mastodon の Web 版のフォロワー一覧（`hints.profiles.followers_may_be_missing`
-/// / `see_more_followers`）に揃えてある。⚠ Web 版のお気に入り / ブーストの一覧には
+/// / `see_more_followers`）に揃えてある。⚠ Web 版のいいね / ブーストの一覧には
 /// この注記が無く、空だと「まだ誰も…」と言い切る。
 class RemoteUserListHint extends StatelessWidget {
   const RemoteUserListHint({
@@ -63,7 +82,7 @@ class RemoteUserListHint extends StatelessWidget {
     required this.origin,
   });
 
-  /// 「お気に入り」「ブースト」（サーバーごとの呼び名）。
+  /// 「いいね」「ブースト」（サーバーごとの呼び名）。
   final String label;
 
   final RemoteUserListOrigin origin;
