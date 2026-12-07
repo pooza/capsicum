@@ -1373,8 +1373,10 @@ class _PostTileState extends ConsumerState<PostTile> {
     // ⚠ サーバーの `tags` を正本に、表示の形は本文から (#1056)。素の
     // `extractHashtags` だと、リンクにならずに連合してきたタグを取りこぼす。
     final hashtags = postHashtags(targetPost);
-    final canRetag = _canRetag(targetPost);
-    final hasNowPlayingTag = _hasNowPlayingTag(targetPost);
+    // ⚠ どちらもモロヘイヤが投稿し直す口なので、アンケート付きには出さない (#1439)。
+    final canRepost = mulukhiyaRepostApplies(targetPost);
+    final canRetag = canRepost && _canRetag(targetPost);
+    final hasNowPlayingTag = canRepost && _hasNowPlayingTag(targetPost);
     final hasMulukhiya = ref.read(currentMulukhiyaProvider) != null;
     final canBoostToOtherAccount =
         (targetPost.scope == PostScope.public ||
