@@ -102,10 +102,12 @@ WebUI 基準で「やる側はあるが見る側が無い」（#991 の形）と
 - ドメインブロック（`/api/v1/domain_blocks`）: 関係の切断の通知は読むが、一覧と操作が無い
 - フォロワーを外す（`remove_from_followers`）・個人メモ（`note`）・おすすめユーザー（`suggestions`）
 
-## 7. 判断が要るもの（pooza）
+## 7. 決定と起票（2026-12-07 pooza）
 
-1. **枠**: B1〜B3・B6・B7・B9・B10 を v2.17 に入れてよいか（推奨: 入れる。B1 は見せたくない範囲に広がる不具合で、L〈ローカル限定で投稿〉と同時に直すのが安い）
-2. **R（リアクション一式）と C（書式）の枠**（推奨: R を段階 3 の主として次の枠・C はその次。B4 / B5 は R に含める ＝ #1287 の 11-15 の「通知だけ対応すると中途半端」に沿う）
-3. **B8（v1 のフィルター）**: 端末側で当てる（読みだけなら小さい）か、「使えない」の表示のままにするか（推奨: 読みだけ当てる。作ったフィルターが黙って効かないのは「見たくないものが見える」型）
-4. **RV（ホームの返信の範囲）**: Mastodon と揃えて `following` を送るか（推奨: 送る。Mastodon と同じ TL の見え方になる）
-5. **§6 の Mastodon にも効くもの**を起票するか（推奨: 編集履歴とドメインブロックは起票して末尾の枠へ）
+1. **bug は v2.17 で直す**: B1 + L（[#1440](https://github.com/pooza/capsicum/issues/1440)）・B2 / B3（[#1441](https://github.com/pooza/capsicum/issues/1441)）・B6（[#1442](https://github.com/pooza/capsicum/issues/1442)）・B7（[#1443](https://github.com/pooza/capsicum/issues/1443)）・B9（[#1446](https://github.com/pooza/capsicum/issues/1446)）・B10（[#1447](https://github.com/pooza/capsicum/issues/1447)）
+2. **R（リアクション一式・B4 / B5 を含む）は v2.18 の主**（[#1449](https://github.com/pooza/capsicum/issues/1449)）、**C（書式）は v2.19 の主**（[#1450](https://github.com/pooza/capsicum/issues/1450)）
+3. **B8 は読み込みだけ当てる**（[#1444](https://github.com/pooza/capsicum/issues/1444)・v2.17）。**編集は on-hold**（[#1445](https://github.com/pooza/capsicum/issues/1445)・再開の合図は Akkoma の利用者の要望）
+4. **RV は送る**（[#1448](https://github.com/pooza/capsicum/issues/1448)・v2.17）
+5. **§6 の Mastodon にも効くもの**は末尾の枠（v2.19）へ: 編集履歴（[#1454](https://github.com/pooza/capsicum/issues/1454)）・ドメインブロック（[#1455](https://github.com/pooza/capsicum/issues/1455)）。フォロワーを外す・個人メモ・おすすめユーザーは起票しない（要望が出てから）
+
+§3 のほかの「実装する」も v2.19 へ: T（[#1451](https://github.com/pooza/capsicum/issues/1451)）・BT（[#1452](https://github.com/pooza/capsicum/issues/1452)）・A / LM（[#1453](https://github.com/pooza/capsicum/issues/1453)）。
