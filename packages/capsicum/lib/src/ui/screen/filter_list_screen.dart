@@ -1,3 +1,5 @@
+import 'package:capsicum_backends/capsicum_backends.dart'
+    show isAkkomaFamily, knownSoftwareName;
 import 'package:capsicum_core/capsicum_core.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -106,6 +108,23 @@ class _FilterListScreenState extends ConsumerState<FilterListScreen> {
                     return const Center(child: CircularProgressIndicator());
                   }
                   if (snapshot.error is FiltersUnavailable) {
+                    // ⚠ Akkoma は v1 のフィルターを読み込んで表示に当てている
+                    // （#1444）。「使えない」と言うと、効いているのに効いて
+                    // いないように読める。作る・変えるは #1445（on-hold）。
+                    final host = ref.read(currentAccountProvider)?.key.host;
+                    if (host != null &&
+                        isAkkomaFamily(knownSoftwareName(host))) {
+                      return const Center(
+                        child: Padding(
+                          padding: EdgeInsets.all(24),
+                          child: Text(
+                            'Web で作ったフィルターを読み込んで、表示に当てています。'
+                            'フィルターの作成・変更は Web で行ってください。',
+                            textAlign: TextAlign.center,
+                          ),
+                        ),
+                      );
+                    }
                     return const Center(child: Text('このサーバーではフィルターを使えません'));
                   }
                   if (snapshot.hasError) {

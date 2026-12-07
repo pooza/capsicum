@@ -1861,6 +1861,12 @@ class MastodonClient {
     return MastodonAccount.fromJson(response.data as Map<String, dynamic>);
   }
 
+  /// GET /api/v1/filters — Akkoma のフィルター（v1・#1444）。生の JSON を返す。
+  Future<List<dynamic>> getV1Filters() async {
+    final response = await dio.get('/api/v1/filters');
+    return response.data as List<dynamic>;
+  }
+
   /// Akkoma でアイコン・ヘッダーを既定へ戻す (#1447)。
   ///
   /// ⚠ Akkoma には `DELETE /api/v1/profile/*` が無い（404）。代わりに

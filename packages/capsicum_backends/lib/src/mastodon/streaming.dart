@@ -6,6 +6,7 @@ import 'package:fediverse_objects/fediverse_objects.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
 
 import '../reconnecting_socket.dart';
+import 'akkoma_filters.dart';
 import 'extensions.dart';
 
 /// サーバーが購読を断った (#1353)。観測へ流すための例外で、投げない。
@@ -185,10 +186,14 @@ class MastodonStreaming with ReconnectTuning, StreamConnectionStateReporter {
     this.onDisconnect,
     this.channelFactory,
     this.akkoma = false,
+    this.clientFilters,
   });
 
   /// Akkoma 系のサーバーか (#1441)。張れない購読が違う（[mastodonCanStream]）。
   final bool akkoma;
+
+  /// Akkoma のフィルター (#1444)。⚠ 読み直しが届くよう、値ではなく取り出し方で持つ。
+  final List<AkkomaV1Filter> Function()? clientFilters;
 
   Stream<Post> connect(TabType tab) {
     // 対応する stream を持たないタブは購読しない (#793 / #1098)。既定の 'user'
@@ -332,7 +337,13 @@ class MastodonStreaming with ReconnectTuning, StreamConnectionStateReporter {
       // (#1277)。同じ id は 1 回だけ流す。
       if (!_seenIds.add(status.id)) return;
       if (_seenIds.length > _seenIdsLimit) _seenIds.remove(_seenIds.first);
-      _controller?.add(status.toCapsicum(host, adminRoleIds: adminRoleIds));
+      _controller?.add(
+        status.toCapsicum(
+          host,
+          adminRoleIds: adminRoleIds,
+          clientFilters: clientFilters?.call() ?? const [],
+        ),
+      );
     } catch (e, st) {
       // raw payload を捨てる前に観測層へ流す。サーバー側 schema 変更や
       // パース失敗を「ストリーミング来ない」だけで気付けなくなるのを避ける

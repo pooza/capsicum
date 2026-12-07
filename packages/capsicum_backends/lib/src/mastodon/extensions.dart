@@ -1,6 +1,8 @@
 import 'package:capsicum_core/capsicum_core.dart';
 import 'package:fediverse_objects/fediverse_objects.dart';
 
+import 'akkoma_filters.dart';
+
 const mastodonVisibilityRosetta = <String, PostScope>{
   'public': PostScope.public,
   'unlisted': PostScope.unlisted,
@@ -230,8 +232,21 @@ extension CapsicumMastodonStatusExtension on MastodonStatus {
     String localHost, {
     bool pinned = false,
     Set<String> adminRoleIds = const {},
+    List<AkkomaV1Filter> clientFilters = const [],
+    DateTime? now,
   }) {
-    final filterMatches = _parseFilterMatches(filtered);
+    // ⚠ Akkoma はサーバーがフィルターを当てないので、端末で本文と照らす (#1444)。
+    // ブーストの外側は本文が空なので、中身で照らす（一覧から落とす判定は外側を見る）。
+    final shown = reblog ?? this;
+    final filterMatches = [
+      ..._parseFilterMatches(filtered),
+      ...akkomaFilterMatches(
+        content: shown.content,
+        spoilerText: shown.spoilerText,
+        filters: clientFilters,
+        now: now ?? DateTime.now(),
+      ),
+    ];
     final quoteResult = _parseQuoteResult(
       quote,
       localHost,
@@ -256,7 +271,12 @@ extension CapsicumMastodonStatusExtension on MastodonStatus {
       threadMuted: mastodonThreadMuted(muted: muted, pleroma: pleroma),
       sensitive: sensitive ?? false,
       inReplyToId: inReplyToId,
-      reblog: reblog?.toCapsicum(localHost, adminRoleIds: adminRoleIds),
+      reblog: reblog?.toCapsicum(
+        localHost,
+        adminRoleIds: adminRoleIds,
+        clientFilters: clientFilters,
+        now: now,
+      ),
       quote: quoteResult?.post,
       quoteState: quoteResult?.state,
       spoilerText: spoilerText?.isNotEmpty == true ? spoilerText : null,
@@ -577,9 +597,12 @@ Set<NotificationType> get mastodonFilterableNotificationTypes =>
     mastodonNotificationTypeMap.values.toSet();
 
 extension CapsicumMastodonNotificationExtension on MastodonNotification {
+  /// ⚠ [clientFilters] は Akkoma のフィルター (#1444)。Akkoma は v2 の通知を
+  /// 持たないので、束ねた通知（v2）の側には渡さない。
   Notification toCapsicum(
     String localHost, {
     Set<String> adminRoleIds = const {},
+    List<AkkomaV1Filter> clientFilters = const [],
   }) {
     return Notification(
       id: id,
@@ -588,7 +611,11 @@ extension CapsicumMastodonNotificationExtension on MastodonNotification {
       user: _mastodonNotificationTypesWithoutActor.contains(type)
           ? null
           : account.toCapsicum(localHost, adminRoleIds: adminRoleIds),
-      post: status?.toCapsicum(localHost, adminRoleIds: adminRoleIds),
+      post: status?.toCapsicum(
+        localHost,
+        adminRoleIds: adminRoleIds,
+        clientFilters: clientFilters,
+      ),
       collection: collection?.toCapsicum(),
       severance: event?.toCapsicum(),
       moderationWarning: moderationWarning?.toCapsicum(),

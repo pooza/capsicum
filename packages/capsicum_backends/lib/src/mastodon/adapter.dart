@@ -8,6 +8,7 @@ import 'package:web_socket_channel/web_socket_channel.dart';
 
 import '../privacy_settings_mapping.dart';
 import '../probing.dart' show isAkkomaFamily, knownSoftwareName;
+import 'akkoma_filters.dart';
 import 'client.dart';
 import 'extensions.dart';
 import 'filters.dart';
@@ -307,10 +308,31 @@ class MastodonAdapter extends DecentralizedBackendAdapter
     }
   }
 
+  /// Akkoma のフィルター (#1444)。投稿を変換するとき本文と照らす。
+  ///
+  /// ⚠ Akkoma はサーバーが当てない（`filtered` を返さない）。本家 Mastodon は v2 の
+  /// `filtered` で届くので空のまま。⚠ adapter ごとに持つ（同じサーバーの別の
+  /// アカウントのフィルターを混ぜない）。
+  List<AkkomaV1Filter> _clientFilters = const [];
+
+  /// Akkoma のフィルターを読み直す (#1444)。⚠ 失敗しても投稿の表示は止めない
+  /// （フィルターが効かないだけ・それまでと同じ）。
+  Future<void> _loadClientFilters() async {
+    if (!isAkkomaFamily(knownSoftwareName(host))) return;
+    try {
+      final raw = await client.getV1Filters();
+      _clientFilters = [for (final json in raw) ?parseAkkomaV1Filter(json)];
+    } catch (_) {
+      // 読めなければ前の値のまま。
+    }
+  }
+
   @override
   Future<User> getMyself() async {
     final account = await client.verifyCredentials();
     _learnAdminRoles(account);
+    // ⚠ セッションの開始（と自分の取り直し）で読む。タイムラインより先に呼ばれる。
+    await _loadClientFilters();
     return account.toCapsicum(host, adminRoleIds: _adminRoleIds);
   }
 
@@ -342,7 +364,11 @@ class MastodonAdapter extends DecentralizedBackendAdapter
     );
     return _safeConvert(
       statuses,
-      (s) => s.toCapsicum(host, adminRoleIds: _adminRoleIds),
+      (s) => s.toCapsicum(
+        host,
+        adminRoleIds: _adminRoleIds,
+        clientFilters: _clientFilters,
+      ),
       (s) => s.id,
     ).results;
   }
@@ -440,7 +466,11 @@ class MastodonAdapter extends DecentralizedBackendAdapter
         quoteApprovalPolicy: draft.quoteApprovalPolicy,
         extraHeaders: draft.skipMulukhiya ? {'X-Mulukhiya': 'capsicum'} : null,
       );
-      return status.toCapsicum(host, adminRoleIds: _adminRoleIds);
+      return status.toCapsicum(
+        host,
+        adminRoleIds: _adminRoleIds,
+        clientFilters: _clientFilters,
+      );
     } on DioException {
       rethrow;
     } catch (_) {
@@ -538,7 +568,11 @@ class MastodonAdapter extends DecentralizedBackendAdapter
       }
       final converted = _safeConvert(
         result.statuses,
-        (s) => s.toCapsicum(host, adminRoleIds: _adminRoleIds),
+        (s) => s.toCapsicum(
+          host,
+          adminRoleIds: _adminRoleIds,
+          clientFilters: _clientFilters,
+        ),
         (s) => s.id,
       );
       return TimelineResponse(
@@ -577,7 +611,11 @@ class MastodonAdapter extends DecentralizedBackendAdapter
     };
     final converted = _safeConvert(
       statuses,
-      (s) => s.toCapsicum(host, adminRoleIds: _adminRoleIds),
+      (s) => s.toCapsicum(
+        host,
+        adminRoleIds: _adminRoleIds,
+        clientFilters: _clientFilters,
+      ),
       (s) => s.id,
       toRaw: (s) => s.toJson(),
     );
@@ -596,9 +634,11 @@ class MastodonAdapter extends DecentralizedBackendAdapter
     // 結果で置き換わるため、1 件でも読めれば得になる (#890)。
     return _safeConvert(
       raw,
-      (json) => MastodonStatus.fromJson(
-        json,
-      ).toCapsicum(host, adminRoleIds: _adminRoleIds),
+      (json) => MastodonStatus.fromJson(json).toCapsicum(
+        host,
+        adminRoleIds: _adminRoleIds,
+        clientFilters: _clientFilters,
+      ),
       (json) => '${json['id']}',
     ).results;
   }
@@ -606,7 +646,11 @@ class MastodonAdapter extends DecentralizedBackendAdapter
   @override
   Future<Post> getPostById(String id) async {
     final status = await client.getStatus(id);
-    return status.toCapsicum(host, adminRoleIds: _adminRoleIds);
+    return status.toCapsicum(
+      host,
+      adminRoleIds: _adminRoleIds,
+      clientFilters: _clientFilters,
+    );
   }
 
   @override
@@ -615,11 +659,19 @@ class MastodonAdapter extends DecentralizedBackendAdapter
     final target = await client.getStatus(postId);
     return [
       ...ctx.ancestors.map(
-        (s) => s.toCapsicum(host, adminRoleIds: _adminRoleIds),
+        (s) => s.toCapsicum(
+          host,
+          adminRoleIds: _adminRoleIds,
+          clientFilters: _clientFilters,
+        ),
       ),
       target.toCapsicum(host),
       ...ctx.descendants.map(
-        (s) => s.toCapsicum(host, adminRoleIds: _adminRoleIds),
+        (s) => s.toCapsicum(
+          host,
+          adminRoleIds: _adminRoleIds,
+          clientFilters: _clientFilters,
+        ),
       ),
     ];
   }
@@ -634,7 +686,11 @@ class MastodonAdapter extends DecentralizedBackendAdapter
                 .key
           : null,
     );
-    final post = status.toCapsicum(host, adminRoleIds: _adminRoleIds);
+    final post = status.toCapsicum(
+      host,
+      adminRoleIds: _adminRoleIds,
+      clientFilters: _clientFilters,
+    );
     return post.reblog ?? post;
   }
 
@@ -967,13 +1023,21 @@ class MastodonAdapter extends DecentralizedBackendAdapter
   @override
   Future<Post> favoritePost(String id) async {
     final status = await client.favouriteStatus(id);
-    return status.toCapsicum(host, adminRoleIds: _adminRoleIds);
+    return status.toCapsicum(
+      host,
+      adminRoleIds: _adminRoleIds,
+      clientFilters: _clientFilters,
+    );
   }
 
   @override
   Future<Post> unfavoritePost(String id) async {
     final status = await client.unfavouriteStatus(id);
-    return status.toCapsicum(host, adminRoleIds: _adminRoleIds);
+    return status.toCapsicum(
+      host,
+      adminRoleIds: _adminRoleIds,
+      clientFilters: _clientFilters,
+    );
   }
 
   @override
@@ -987,7 +1051,11 @@ class MastodonAdapter extends DecentralizedBackendAdapter
     return (
       posts: _safeConvert(
         result.statuses,
-        (s) => s.toCapsicum(host, adminRoleIds: _adminRoleIds),
+        (s) => s.toCapsicum(
+          host,
+          adminRoleIds: _adminRoleIds,
+          clientFilters: _clientFilters,
+        ),
         (s) => s.id,
       ).results,
       nextCursor: result.nextMaxId,
@@ -1000,7 +1068,11 @@ class MastodonAdapter extends DecentralizedBackendAdapter
     required String quotingPostId,
   }) async {
     final status = await client.revokeQuote(quotedPostId, quotingPostId);
-    return status.toCapsicum(host, adminRoleIds: _adminRoleIds);
+    return status.toCapsicum(
+      host,
+      adminRoleIds: _adminRoleIds,
+      clientFilters: _clientFilters,
+    );
   }
 
   @override
@@ -1009,7 +1081,11 @@ class MastodonAdapter extends DecentralizedBackendAdapter
       postId,
       quoteApprovalPolicy: policy,
     );
-    return status.toCapsicum(host, adminRoleIds: _adminRoleIds);
+    return status.toCapsicum(
+      host,
+      adminRoleIds: _adminRoleIds,
+      clientFilters: _clientFilters,
+    );
   }
 
   @override
@@ -1025,7 +1101,11 @@ class MastodonAdapter extends DecentralizedBackendAdapter
     return (
       posts: _safeConvert(
         result.statuses,
-        (s) => s.toCapsicum(host, adminRoleIds: _adminRoleIds),
+        (s) => s.toCapsicum(
+          host,
+          adminRoleIds: _adminRoleIds,
+          clientFilters: _clientFilters,
+        ),
         (s) => s.id,
       ).results,
       nextCursor: result.nextMaxId,
@@ -1037,13 +1117,21 @@ class MastodonAdapter extends DecentralizedBackendAdapter
   @override
   Future<Post> bookmarkPost(String id) async {
     final status = await client.bookmarkStatus(id);
-    return status.toCapsicum(host, adminRoleIds: _adminRoleIds);
+    return status.toCapsicum(
+      host,
+      adminRoleIds: _adminRoleIds,
+      clientFilters: _clientFilters,
+    );
   }
 
   @override
   Future<Post> unbookmarkPost(String id) async {
     final status = await client.unbookmarkStatus(id);
-    return status.toCapsicum(host, adminRoleIds: _adminRoleIds);
+    return status.toCapsicum(
+      host,
+      adminRoleIds: _adminRoleIds,
+      clientFilters: _clientFilters,
+    );
   }
 
   // ThreadMuteSupport (#1208)
@@ -1051,13 +1139,21 @@ class MastodonAdapter extends DecentralizedBackendAdapter
   @override
   Future<Post> muteThread(String postId) async {
     final status = await client.muteConversation(postId);
-    return status.toCapsicum(host, adminRoleIds: _adminRoleIds);
+    return status.toCapsicum(
+      host,
+      adminRoleIds: _adminRoleIds,
+      clientFilters: _clientFilters,
+    );
   }
 
   @override
   Future<Post> unmuteThread(String postId) async {
     final status = await client.unmuteConversation(postId);
-    return status.toCapsicum(host, adminRoleIds: _adminRoleIds);
+    return status.toCapsicum(
+      host,
+      adminRoleIds: _adminRoleIds,
+      clientFilters: _clientFilters,
+    );
   }
 
   @override
@@ -1069,13 +1165,21 @@ class MastodonAdapter extends DecentralizedBackendAdapter
   @override
   Future<Post> pinPost(String id) async {
     final status = await client.pinStatus(id);
-    return status.toCapsicum(host, adminRoleIds: _adminRoleIds);
+    return status.toCapsicum(
+      host,
+      adminRoleIds: _adminRoleIds,
+      clientFilters: _clientFilters,
+    );
   }
 
   @override
   Future<Post> unpinPost(String id) async {
     final status = await client.unpinStatus(id);
-    return status.toCapsicum(host, adminRoleIds: _adminRoleIds);
+    return status.toCapsicum(
+      host,
+      adminRoleIds: _adminRoleIds,
+      clientFilters: _clientFilters,
+    );
   }
 
   @override
@@ -1087,7 +1191,11 @@ class MastodonAdapter extends DecentralizedBackendAdapter
     );
     return _safeConvert(
       statuses,
-      (s) => s.toCapsicum(host, adminRoleIds: _adminRoleIds),
+      (s) => s.toCapsicum(
+        host,
+        adminRoleIds: _adminRoleIds,
+        clientFilters: _clientFilters,
+      ),
       (s) => s.id,
     ).results;
   }
@@ -1356,7 +1464,11 @@ class MastodonAdapter extends DecentralizedBackendAdapter
     );
     final converted = _safeConvert(
       notifications,
-      (n) => n.toCapsicum(host, adminRoleIds: _adminRoleIds),
+      (n) => n.toCapsicum(
+        host,
+        adminRoleIds: _adminRoleIds,
+        clientFilters: _clientFilters,
+      ),
       (n) => n.id,
     );
     return NotificationResponse(
@@ -1492,7 +1604,13 @@ class MastodonAdapter extends DecentralizedBackendAdapter
         .toList();
     final statuses = (data['statuses'] as List? ?? [])
         .map((e) => MastodonStatus.fromJson(e as Map<String, dynamic>))
-        .map((s) => s.toCapsicum(host, adminRoleIds: _adminRoleIds))
+        .map(
+          (s) => s.toCapsicum(
+            host,
+            adminRoleIds: _adminRoleIds,
+            clientFilters: _clientFilters,
+          ),
+        )
         .toList();
     final hashtags = (data['hashtags'] as List? ?? [])
         .map((e) => (e as Map<String, dynamic>)['name'] as String)
@@ -1745,7 +1863,11 @@ class MastodonAdapter extends DecentralizedBackendAdapter
     );
     return _safeConvert(
       statuses,
-      (s) => s.toCapsicum(host, adminRoleIds: _adminRoleIds),
+      (s) => s.toCapsicum(
+        host,
+        adminRoleIds: _adminRoleIds,
+        clientFilters: _clientFilters,
+      ),
       (s) => s.id,
     ).results;
   }
@@ -1931,7 +2053,11 @@ class MastodonAdapter extends DecentralizedBackendAdapter
     }
     return _safeConvert(
       statuses,
-      (s) => s.toCapsicum(host, adminRoleIds: _adminRoleIds),
+      (s) => s.toCapsicum(
+        host,
+        adminRoleIds: _adminRoleIds,
+        clientFilters: _clientFilters,
+      ),
       (s) => s.id,
     ).results;
   }
@@ -1968,6 +2094,7 @@ class MastodonAdapter extends DecentralizedBackendAdapter
       host: host,
       accessToken: token,
       akkoma: akkoma,
+      clientFilters: () => _clientFilters,
       adminRoleIds: _adminRoleIds,
       onParseError: onParseError,
       onStreamError: onStreamError,
@@ -1998,6 +2125,7 @@ class MastodonAdapter extends DecentralizedBackendAdapter
     final token = client.accessToken;
     if (token == null) return const Stream.empty();
     _notificationStreaming = MastodonNotificationStreaming(
+      clientFilters: () => _clientFilters,
       host: host,
       accessToken: token,
       adminRoleIds: _adminRoleIds,
