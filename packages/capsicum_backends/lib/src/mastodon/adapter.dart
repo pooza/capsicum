@@ -1959,12 +1959,15 @@ class MastodonAdapter extends DecentralizedBackendAdapter
     _streamings.remove(key)?.dispose();
     // 対応するストリームが無いタブ (DM / チャンネル) では
     // 接続そのものを作らない。'user' へ落とすと別の TL を隠れ購読する (#793)。
-    if (!mastodonCanStream(tab)) return const Stream.empty();
+    // ⚠ Akkoma は張れない購読がある（複数タグ・リモートのみ・#1441）。
+    final akkoma = isAkkomaFamily(knownSoftwareName(host));
+    if (!mastodonCanStream(tab, akkoma: akkoma)) return const Stream.empty();
     final token = client.accessToken;
     if (token == null) return const Stream.empty();
     final streaming = MastodonStreaming(
       host: host,
       accessToken: token,
+      akkoma: akkoma,
       adminRoleIds: _adminRoleIds,
       onParseError: onParseError,
       onStreamError: onStreamError,
