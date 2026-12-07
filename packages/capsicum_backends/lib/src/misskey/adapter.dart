@@ -152,6 +152,8 @@ class MisskeyAdapter extends DecentralizedBackendAdapter
         NotificationUnreadCountSupport,
         SearchSupport,
         ReactionSupport,
+        // ローカルのみ（`localOnly`・どの公開範囲とも組み合わさる・#1440）。
+        LocalOnlyPostSupport,
         CustomEmojiSupport,
         ListSupport,
         HashtagSupport,
@@ -563,6 +565,8 @@ class MisskeyAdapter extends DecentralizedBackendAdapter
             renote: renote,
             channelId: json['channelId'] as String?,
             channelName: channelJson?['name'] as String?,
+            // 連合なしも読み戻す (#1440)。
+            localOnly: json['localOnly'] == true,
             // 指名の宛先も読み戻す (#1165)。
             visibleUserIds: [
               for (final id in json['visibleUserIds'] as List<dynamic>? ?? [])

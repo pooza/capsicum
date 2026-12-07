@@ -18,6 +18,7 @@ class _Adapter extends Mock
     String? language,
     String? quote,
     bool? spoilerField,
+    bool localOnly,
   })?
   sent;
 
@@ -28,6 +29,7 @@ class _Adapter extends Mock
     String? language,
     String? quotePolicy,
     bool? spoilerField,
+    bool localOnly = false,
   }) async {
     sent = (
       scope: scope,
@@ -35,6 +37,7 @@ class _Adapter extends Mock
       language: language,
       quote: quotePolicy,
       spoilerField: spoilerField,
+      localOnly: localOnly,
     );
     return User(
       id: 'me',
@@ -45,6 +48,15 @@ class _Adapter extends Mock
       defaultQuotePolicy: quotePolicy,
     );
   }
+}
+
+/// Akkoma の adapter の代わり (#1440)。「ローカルのみ」は公開とだけ組み合わさる。
+class _AkkomaAdapter extends _Adapter implements LocalOnlyPostSupport {
+  @override
+  bool get supportsLocalOnlyPosts => true;
+
+  @override
+  bool localOnlyAllowedWith(PostScope scope) => scope == PostScope.public;
 }
 
 const _key = AccountKey(
@@ -67,8 +79,9 @@ void main() {
   Future<(ProviderContainer, _Adapter)> pump(
     WidgetTester tester, {
     required User user,
+    _Adapter? using,
   }) async {
-    final adapter = _Adapter();
+    final adapter = using ?? _Adapter();
     final container = ProviderContainer(
       overrides: [
         accountManagerProvider.overrideWith(
@@ -230,5 +243,69 @@ void main() {
     await tester.tap(find.text('保存'));
     await tester.pumpAndSettle();
     expect(adapter.sent?.spoilerField, isNull);
+  });
+
+  group('ローカルのみ (#1440・Akkoma)', () {
+    testWidgets('⚠⚠ 既定が「ローカルのみ」なら、触らずに保存しても公開へ書き換えない', (tester) async {
+      final (_, adapter) = await pump(
+        tester,
+        using: _AkkomaAdapter(),
+        user: const User(
+          id: 'me',
+          username: 'me',
+          defaultScope: PostScope.public,
+          defaultLocalOnly: true,
+        ),
+      );
+
+      final tile = tester.widget<SwitchListTile>(
+        find.byKey(const ValueKey('posting-defaults-local-only')),
+      );
+      expect(tile.value, isTrue);
+      await tester.tap(find.text('保存'));
+      await tester.pumpAndSettle();
+      expect(adapter.sent?.scope, PostScope.public);
+      expect(adapter.sent?.localOnly, isTrue);
+    });
+
+    testWidgets('公開以外を選ぶと外れる（Akkoma は公開とだけ組み合わさる）', (tester) async {
+      final (_, adapter) = await pump(
+        tester,
+        using: _AkkomaAdapter(),
+        user: const User(
+          id: 'me',
+          username: 'me',
+          defaultScope: PostScope.public,
+          defaultLocalOnly: true,
+        ),
+      );
+
+      await tester.tap(find.text('フォロワー'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('保存'));
+      await tester.pumpAndSettle();
+      expect(adapter.sent?.scope, PostScope.followersOnly);
+      expect(adapter.sent?.localOnly, isFalse);
+    });
+
+    testWidgets('送れないサーバー（本家 Mastodon）には項目を出さない', (tester) async {
+      final (_, adapter) = await pump(
+        tester,
+        user: const User(
+          id: 'me',
+          username: 'me',
+          defaultScope: PostScope.public,
+          defaultLocalOnly: true,
+        ),
+      );
+
+      expect(
+        find.byKey(const ValueKey('posting-defaults-local-only')),
+        findsNothing,
+      );
+      await tester.tap(find.text('保存'));
+      await tester.pumpAndSettle();
+      expect(adapter.sent?.localOnly, isFalse);
+    });
   });
 }

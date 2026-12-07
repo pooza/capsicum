@@ -41,6 +41,7 @@ class Draft {
     this.channelId,
     this.channelName,
     this.visibleUserIds = const [],
+    this.localOnly = false,
   });
 
   /// 指名（Misskey の `specified`）の宛先 (#1165)。指名でなければ空。
@@ -48,4 +49,10 @@ class Draft {
   /// ⚠ 保存する側は v1.66 から送っていたが、**読み戻す側が運んでいなかった**ので、
   /// 指名の下書きを開き直すと宛先が空になり、送れなかった。
   final List<String> visibleUserIds;
+
+  /// 連合なし（Misskey の `localOnly`・#1440）。
+  ///
+  /// ⚠⚠ 保存する側は送っていたが、**読み戻す側が運んでいなかった**ので、
+  /// ローカルのみの下書きを開き直すと連合ありで出た（[visibleUserIds] と同じ形）。
+  final bool localOnly;
 }

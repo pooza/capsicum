@@ -104,6 +104,10 @@ class User {
   final DateTime? createdAt;
   final PostScope? defaultScope;
 
+  /// 既定が「ローカルのみ」か (#1440)。Akkoma の `source.privacy == 'local'` で
+  /// true になり、そのとき [defaultScope] は公開。⚠ Mastodon / Misskey は常に false。
+  final bool defaultLocalOnly;
+
   /// 投稿の既定の言語（Mastodon の `source.language`・#1194）。未設定 / 未対応
   /// サーバーでは null。
   ///
@@ -228,6 +232,7 @@ class User {
     this.url,
     this.createdAt,
     this.defaultScope,
+    this.defaultLocalOnly = false,
     this.defaultLanguage,
     this.defaultQuotePolicy,
     this.defaultSensitive,
@@ -269,6 +274,7 @@ class User {
     url: url,
     createdAt: createdAt,
     defaultScope: defaultScope,
+    defaultLocalOnly: defaultLocalOnly,
     defaultLanguage: defaultLanguage,
     defaultQuotePolicy: defaultQuotePolicy,
     defaultSensitive: defaultSensitive,

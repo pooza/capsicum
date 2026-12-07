@@ -71,6 +71,7 @@ export 'src/social/interfaces/follow_support.dart';
 export 'src/social/interfaces/gallery_support.dart';
 export 'src/social/interfaces/hashtag_support.dart';
 export 'src/social/interfaces/list_support.dart';
+export 'src/social/interfaces/local_only_post_support.dart';
 export 'src/social/interfaces/login_support.dart';
 export 'src/social/interfaces/marker_support.dart';
 export 'src/social/interfaces/media_update_support.dart';

@@ -16,11 +16,15 @@ abstract mixin class PostingDefaultsSupport {
   ///   できない）
   /// - [quotePolicy]: `public` / `followers` / `nobody`（4.5〜）
   /// - [spoilerField]: 投稿欄の CW を最初から開くか（5.0〜・#1322）
+  /// - [localOnly]: 既定を「ローカルのみ」にする（Akkoma の `local`・#1440）。
+  ///   [scope] が公開のときだけ効く。⚠⚠ **既定が「ローカルのみ」の利用者が
+  ///   保存し直したときに公開へ書き換えないため**（#1440 の 4）
   Future<User> updatePostingDefaults({
     PostScope? scope,
     bool? sensitive,
     String? language,
     String? quotePolicy,
     bool? spoilerField,
+    bool localOnly = false,
   });
 }

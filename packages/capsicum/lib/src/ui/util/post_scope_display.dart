@@ -78,3 +78,18 @@ List<PostScope> boostableScopes(PostScope originalScope) {
   }
   return const [];
 }
+
+/// 投稿フォームに「ローカルのみ」を出すか (#1440)。
+///
+/// ⚠⚠ **リアクションの対応（[isMisskeyAdapter]）で代用しない。**Akkoma の
+/// リアクション（#1449）を入れると Mastodon の adapter が持つので、本家の
+/// Mastodon にも出てしまう（送ると 422）。
+bool canPostLocalOnly(BackendAdapter? adapter) =>
+    adapter is LocalOnlyPostSupport &&
+    (adapter as LocalOnlyPostSupport).supportsLocalOnlyPosts;
+
+/// 「ローカルのみ」と [scope] を組み合わせられるか (#1440)。⚠ Akkoma は公開だけ。
+/// 送れないサーバーでは false。
+bool localOnlyAllowedWith(BackendAdapter? adapter, PostScope scope) =>
+    canPostLocalOnly(adapter) &&
+    (adapter! as LocalOnlyPostSupport).localOnlyAllowedWith(scope);

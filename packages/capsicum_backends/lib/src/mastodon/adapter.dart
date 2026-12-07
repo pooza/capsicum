@@ -7,6 +7,7 @@ import 'package:fediverse_objects/fediverse_objects.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
 
 import '../privacy_settings_mapping.dart';
+import '../probing.dart' show isAkkomaFamily, knownSoftwareName;
 import 'client.dart';
 import 'extensions.dart';
 import 'filters.dart';
@@ -124,6 +125,8 @@ class MastodonAdapter extends DecentralizedBackendAdapter
         QuoteSupport,
         // サーバー側の投稿の既定 (#1210)。Misskey には今回は作らない。
         PostingDefaultsSupport,
+        // ローカルのみ (#1440)。⚠ Akkoma 系のときだけ効く（[supportsLocalOnlyPosts]）。
+        LocalOnlyPostSupport,
         AnnouncementSupport,
         AnnouncementReactionSupport,
         FollowSupport,
@@ -393,7 +396,10 @@ class MastodonAdapter extends DecentralizedBackendAdapter
     if (draft.scheduledAt != null) {
       await client.scheduleStatus(
         status: draft.content ?? '',
-        visibility: mastodonVisibilityFromScope(draft.scope),
+        visibility: mastodonVisibilityToSend(
+          draft.scope,
+          localOnly: draft.localOnly && supportsLocalOnlyPosts,
+        ),
         scheduledAt: draft.scheduledAt!.toUtc().toIso8601String(),
         inReplyToId: draft.inReplyToId,
         quoteId: draft.quoteId,
@@ -413,7 +419,10 @@ class MastodonAdapter extends DecentralizedBackendAdapter
     try {
       final status = await client.postStatus(
         status: draft.content ?? '',
-        visibility: mastodonVisibilityFromScope(draft.scope),
+        visibility: mastodonVisibilityToSend(
+          draft.scope,
+          localOnly: draft.localOnly && supportsLocalOnlyPosts,
+        ),
         inReplyToId: draft.inReplyToId,
         quoteId: draft.quoteId,
         spoilerText: draft.spoilerText,
@@ -2104,6 +2113,18 @@ class MastodonAdapter extends DecentralizedBackendAdapter
   @override
   int get maxProfileImageDescriptionLength => 150;
 
+  // LocalOnlyPostSupport (#1440)
+
+  /// ⚠⚠ **Akkoma 系のときだけ。**本家の Mastodon は `visibility=local` を 422 で
+  /// 断る。⚠ 判定は NodeInfo の名前（セッションの復元で全アカウントの host を
+  /// probe する）で、読めていなければ Mastodon として扱う（出さない側）。
+  @override
+  bool get supportsLocalOnlyPosts => isAkkomaFamily(knownSoftwareName(host));
+
+  /// Akkoma の `local` は公開とだけ組み合わさる（フォロワーのみ・DM には無い）。
+  @override
+  bool localOnlyAllowedWith(PostScope scope) => scope == PostScope.public;
+
   // PostingDefaultsSupport (#1210)
 
   @override
@@ -2113,9 +2134,15 @@ class MastodonAdapter extends DecentralizedBackendAdapter
     String? language,
     String? quotePolicy,
     bool? spoilerField,
+    bool localOnly = false,
   }) async {
     final account = await client.updateCredentials(
-      sourcePrivacy: scope == null ? null : mastodonVisibilityFromScope(scope),
+      sourcePrivacy: scope == null
+          ? null
+          : mastodonVisibilityToSend(
+              scope,
+              localOnly: localOnly && supportsLocalOnlyPosts,
+            ),
       sourceSensitive: sensitive,
       sourceLanguage: language,
       sourceQuotePolicy: quotePolicy,

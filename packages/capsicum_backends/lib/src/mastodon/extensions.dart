@@ -11,6 +11,37 @@ const mastodonVisibilityRosetta = <String, PostScope>{
 String mastodonVisibilityFromScope(PostScope scope) =>
     mastodonVisibilityRosetta.entries.firstWhere((e) => e.value == scope).key;
 
+/// Akkoma の公開範囲「ローカルのみ」(#1440)。公開と同じ見え方で、連合しない。
+///
+/// ⚠⚠ **[mastodonVisibilityRosetta] に足さない。**capsicum では公開範囲ではなく
+/// 「公開 + [Post.localOnly]」（Misskey の「連合なし」と同じ形）で持つので、
+/// 写すと `PostScope` が 2 つの文字列に当たり、送る側の逆引きが壊れる。
+const akkomaLocalVisibility = 'local';
+
+/// 受け取った `visibility` を公開範囲へ写す。⚠ `local` は公開（連合しないことは
+/// [mastodonVisibilityIsLocalOnly] で見る）。知らない値は null。
+///
+/// ⚠⚠ #1440 より前は `local` を知らず、呼ぶ側の `?? PostScope.public` で**ただの
+/// 公開**になっていた ＝ ローカルのみの投稿への返信・再編集が連合に出た。
+PostScope? mastodonScopeFromVisibility(String? visibility) =>
+    visibility == akkomaLocalVisibility
+    ? PostScope.public
+    : mastodonVisibilityRosetta[visibility];
+
+/// 受け取った `visibility` が「ローカルのみ」か (#1440)。
+bool mastodonVisibilityIsLocalOnly(String? visibility) =>
+    visibility == akkomaLocalVisibility;
+
+/// 送る `visibility`。[localOnly] は**公開とだけ**組み合わさる（Akkoma の `local`）。
+///
+/// ⚠ 公開以外と組み合わせて呼ばれたら、その公開範囲のまま送る（`local` は公開より
+/// 狭いが、フォロワーのみ・DM とは別の軸で、どちらが狭いとも言えない）。投稿画面は
+/// そもそも組み合わせを作らない（[LocalOnlyPostSupport.localOnlyAllowedWith]）。
+String mastodonVisibilityToSend(PostScope scope, {bool localOnly = false}) =>
+    localOnly && scope == PostScope.public
+    ? akkomaLocalVisibility
+    : mastodonVisibilityFromScope(scope);
+
 const mastodonAttachmentTypeMap = <String, AttachmentType>{
   'image': AttachmentType.image,
   'video': AttachmentType.video,
@@ -72,7 +103,10 @@ extension CapsicumMastodonAccountExtension on MastodonAccount {
       },
       url: url,
       createdAt: createdAt,
-      defaultScope: mastodonVisibilityRosetta[source?['privacy'] as String?],
+      defaultScope: mastodonScopeFromVisibility(source?['privacy'] as String?),
+      defaultLocalOnly: mastodonVisibilityIsLocalOnly(
+        source?['privacy'] as String?,
+      ),
       // 投稿設定の既定 (#1194)。⚠⚠ **`privacy` と同じ画面で設定するのに、
       // これらだけ取り残されていた。**`source` は 4 つとも返している
       // （`REST::CredentialAccountSerializer#source`）。
@@ -165,7 +199,8 @@ extension CapsicumMastodonStatusExtension on MastodonStatus {
       author: account.toCapsicum(localHost, adminRoleIds: adminRoleIds),
       content: content,
       isHtml: true,
-      scope: mastodonVisibilityRosetta[visibility] ?? PostScope.public,
+      scope: mastodonScopeFromVisibility(visibility) ?? PostScope.public,
+      localOnly: mastodonVisibilityIsLocalOnly(visibility),
       attachments: mediaAttachments.map((a) => a.toCapsicum()).toList(),
       favouriteCount: favouritesCount,
       reblogCount: reblogsCount,
@@ -313,8 +348,9 @@ bool _isQuotable(Map<String, dynamic>? quoteApproval) {
           ? quote['spoiler_text'] as String
           : null,
       scope:
-          mastodonVisibilityRosetta[quote['visibility'] as String?] ??
+          mastodonScopeFromVisibility(quote['visibility'] as String?) ??
           PostScope.public,
+      localOnly: mastodonVisibilityIsLocalOnly(quote['visibility'] as String?),
       attachments: ((quote['media_attachments'] as List<dynamic>?) ?? [])
           .whereType<Map<String, dynamic>>()
           .map(
