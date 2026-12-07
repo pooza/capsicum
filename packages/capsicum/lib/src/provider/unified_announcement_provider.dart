@@ -181,11 +181,27 @@ class UnifiedAnnouncementNotifier
   /// 後に押した分の値を上書きする。巻き戻し・取り直しは最後に押した分だけが行う。
   final _reactionTaps = <(AccountKey, String), int>{};
 
+  /// 今の回で全員が返ったら完了する（#1438）。⚠ `build()` は「全員が待ち」で
+  /// すぐ返るので、引っ張って更新が `build()` の Future だけを待つと、くるくるが
+  /// 取得の前に消える。作り直し・破棄で打ち切られた回も完了させる（待つ側を
+  /// 置き去りにしない）。
+  Completer<void> _allSettled = Completer<void>()..complete();
+
+  /// 今の回の取得が全員ぶん返るまで待つ。
+  Future<void> get allSettled => _allSettled.future;
+
+  void _completeAllSettled() {
+    if (!_allSettled.isCompleted) _allSettled.complete();
+  }
+
   @override
   Future<UnifiedAnnouncementState> build() async {
     final generation = ++_generation;
+    _completeAllSettled();
+    final allSettled = _allSettled = Completer<void>();
     ref.onDispose(() {
       if (_generation == generation) _generation++;
+      if (!allSettled.isCompleted) allSettled.complete();
     });
     final accounts = ref.watch(
       accountManagerProvider.select((state) => state.accounts),
@@ -212,7 +228,10 @@ class UnifiedAnnouncementNotifier
     _settled = List<bool>.filled(targets.length, false);
     _failures = [];
     _reported = false;
-    if (targets.isEmpty) return const UnifiedAnnouncementState();
+    if (targets.isEmpty) {
+      _completeAllSettled();
+      return const UnifiedAnnouncementState();
+    }
 
     // ⚠⚠ **取得は `build()` の戻り値が state に載ってから始める。**Riverpod は
     // `build()` の Future が返った時点の値で state を上書きするので、それより前に
@@ -279,6 +298,7 @@ class UnifiedAnnouncementNotifier
       // 「お知らせはありません」＋取れなかったサーバーを出す。
       if (_failures.length == _targets.length) {
         state = AsyncError(_failures.first.error, _failures.first.stackTrace);
+        _completeAllSettled();
         return;
       }
     }
@@ -291,6 +311,7 @@ class UnifiedAnnouncementNotifier
         totalAccounts: _targets.length,
       ),
     );
+    if (pending.isEmpty) _completeAllSettled();
   }
 
   /// [account] で、お知らせ [id] のリアクション [name] を付け外しする (#1418)。

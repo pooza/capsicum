@@ -75,7 +75,14 @@ class UnifiedAnnouncementView extends ConsumerWidget {
           onRetry: () => ref.invalidate(unifiedAnnouncementProvider),
         ),
         data: (state) => RefreshIndicator(
-          onRefresh: () => ref.refresh(unifiedAnnouncementProvider.future),
+          // ⚠ `build()` は全員が待ちのまますぐ返るので、全員ぶん返るまで待つ
+          // （#1438）。`future` だけ待つと、くるくるが取得の前に消える。
+          onRefresh: () async {
+            ref.invalidate(unifiedAnnouncementProvider);
+            await ref.read(unifiedAnnouncementProvider.future);
+            if (!context.mounted) return;
+            await ref.read(unifiedAnnouncementProvider.notifier).allSettled;
+          },
           child: ListView(
             children: [
               // 返ってきた順に出している間の取得状況 (#1419)。「すべての通知」と

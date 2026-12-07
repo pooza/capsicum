@@ -63,13 +63,16 @@ class UserAvatar extends ConsumerWidget {
     // - auto: [isCircleAvatarByDefault] に従う（#371 / #1437）。猫耳・アイコン
     //   デコの座標計算は丸前提のため、squircle を選ぶと位置ずれが起きる仕様。
     final shape = ref.watch(avatarShapeProvider);
-    final account = ref.watch(currentAccountProvider);
+    // ⚠ 形が決まるのはアダプタとホストだけなので、そこだけ watch する（#1438）。
+    // `Account` を丸ごと watch すると、`copyWithUser` などで差し替わるたびに
+    // 見えているアバターが全部作り直される。
+    final (adapter, host) = ref.watch(
+      currentAccountProvider.select((a) => (a?.adapter, a?.key.host)),
+    );
     final circleByDefault = isCircleAvatarByDefault(
       isCat: user.isCat,
-      adapter: account?.adapter,
-      softwareName: account == null
-          ? null
-          : knownSoftwareName(account.key.host),
+      adapter: adapter,
+      softwareName: host == null ? null : knownSoftwareName(host),
     );
     final effectiveBorderRadius = switch (shape) {
       AvatarShape.circle => size / 2,
