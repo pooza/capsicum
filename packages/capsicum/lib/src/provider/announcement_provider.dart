@@ -29,6 +29,12 @@ class AnnouncementNotifier extends AutoDisposeAsyncNotifier<AnnouncementState> {
   /// 続く refresh B も gen 1 → A が後着」で、**古い一覧が新しい一覧に勝つ**。
   int _refreshGeneration = 0;
 
+  /// お知らせ ID ごとの、最後に押した付け外しの番号（#1438・「すべてのお知らせ」の
+  /// 68a1aca9 と同じ形）。⚠ 素早く 2 回押すと、先に押した分の取り直しが後から
+  /// 着いて、後に押した分の値を上書きする。巻き戻し・取り直しは最後に押した分
+  /// だけが行う。
+  final _reactionTaps = <String, int>{};
+
   @override
   Future<AnnouncementState> build() async {
     _disposed = false;
@@ -143,6 +149,10 @@ class AnnouncementNotifier extends AutoDisposeAsyncNotifier<AnnouncementState> {
         .toList();
     state = AsyncData(current.copyWith(announcements: optimistic));
 
+    final tap = (_reactionTaps[id] ?? 0) + 1;
+    _reactionTaps[id] = tap;
+    bool isLatestTap() => _reactionTaps[id] == tap;
+
     try {
       if (add) {
         await (adapter as AnnouncementReactionSupport).addAnnouncementReaction(
@@ -156,9 +166,12 @@ class AnnouncementNotifier extends AutoDisposeAsyncNotifier<AnnouncementState> {
 
       // サーバーの権威値で該当お知らせの reactions のみ差し替える（read 状態や
       // 並び順などローカルの他状態は保つ）。取得失敗は楽観値のまま握りつぶす。
+      // ⚠ 後から押した分があれば、そちらの取り直しに任せる（古い値で上書きしない）。
+      if (!isLatestTap()) return;
       try {
         final refreshed = await (adapter as AnnouncementSupport)
             .getAnnouncements();
+        if (!isLatestTap()) return;
         Announcement? target;
         for (final a in refreshed) {
           if (a.id == id) {
@@ -183,10 +196,16 @@ class AnnouncementNotifier extends AutoDisposeAsyncNotifier<AnnouncementState> {
       // API 失敗: 該当お知らせのみ付け外し前の値へ戻す。リスト全体を original で
       // 上書きすると、in-flight 中に別お知らせへ加わった変更まで巻き戻すため
       // （既読化・他お知らせへのリアクション等）、対象 1 件だけ差し替える。
+      // ⚠ 後から押した分があれば戻さない（その分の楽観値を消さない）。
+      // ⚠ 戻すのはリアクションだけ（付け外しの間に既読になった分を巻き戻さない）。
       final latest = state.valueOrNull;
-      if (latest != null && originalTarget != null) {
+      if (latest != null && originalTarget != null && isLatestTap()) {
         final reverted = latest.announcements
-            .map((a) => a.id == id ? originalTarget! : a)
+            .map(
+              (a) => a.id == id
+                  ? a.copyWith(reactions: originalTarget!.reactions)
+                  : a,
+            )
             .toList();
         state = AsyncData(latest.copyWith(announcements: reverted));
       }

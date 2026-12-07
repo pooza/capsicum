@@ -251,8 +251,22 @@ class MastodonPushRefetch {
         : const SharedPreferencesOptions(),
   );
 
+  /// [noteShown] の読む・足す・書くを 1 本ずつ通す（#1438）。
+  static Future<void> _noteShownChain = Future.value();
+
   /// 通知を出した（または引き直しで使った）ことを控える。
-  static Future<void> noteShown(String id, String account) async {
+  ///
+  /// ⚠ 読む・足す・書くの間に別の [noteShown] が割り込むと、先に書いた側の id が
+  /// 後から書いた側に上書きされて落ちる。**同じ isolate の中は直列に通す。**
+  /// ⚠ 背景の isolate と前面の isolate がぶつかる分は防げない（共有のロックが無い）。
+  /// 落ちても、その通知が二重に出ることがあるだけ（出ないよりよい）。
+  static Future<void> noteShown(String id, String account) {
+    final next = _noteShownChain.then((_) => _noteShown(id, account));
+    _noteShownChain = next;
+    return next;
+  }
+
+  static Future<void> _noteShown(String id, String account) async {
     try {
       final prefs = _prefs();
       final key = '$_shownIdsPrefix$account';
