@@ -52,6 +52,7 @@ MastodonStatus _$MastodonStatusFromJson(
   tags: (json['tags'] as List<dynamic>?)
       ?.map((e) => e as Map<String, dynamic>)
       .toList(),
+  pleroma: json['pleroma'] as Map<String, dynamic>?,
 );
 
 Map<String, dynamic> _$MastodonStatusToJson(MastodonStatus instance) =>
@@ -85,4 +86,5 @@ Map<String, dynamic> _$MastodonStatusToJson(MastodonStatus instance) =>
       'edited_at': instance.editedAt?.toIso8601String(),
       'tags': instance.tags,
       'mentions': instance.mentions,
+      'pleroma': instance.pleroma,
     };

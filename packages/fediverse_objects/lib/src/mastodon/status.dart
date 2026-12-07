@@ -54,6 +54,10 @@ class MastodonStatus {
   /// 宛先に入っているメンション (#1161)。`id` / `username` / `acct` / `url`。
   final List<Map<String, dynamic>>? mentions;
 
+  /// Akkoma / Pleroma の拡張（`pleroma.thread_muted` など・#1442）。本家 Mastodon
+  /// では null。
+  final Map<String, dynamic>? pleroma;
+
   const MastodonStatus({
     required this.id,
     required this.createdAt,
@@ -84,6 +88,7 @@ class MastodonStatus {
     this.editedAt,
     this.mentions,
     this.tags,
+    this.pleroma,
   });
 
   factory MastodonStatus.fromJson(Map<String, dynamic> json) =>

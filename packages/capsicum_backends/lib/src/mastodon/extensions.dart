@@ -28,6 +28,20 @@ PostScope? mastodonScopeFromVisibility(String? visibility) =>
     ? PostScope.public
     : mastodonVisibilityRosetta[visibility];
 
+/// 投稿の会話をミュートしているか (#1442)。
+///
+/// ⚠⚠ **Akkoma の `muted` は「会話のミュート」または「投稿者のミュート」。**
+/// ミュートした人の投稿で「会話のミュートを解除」が出て、押しても空振りしていた。
+/// 会話だけを表すのは `pleroma.thread_muted` なので、あればそちらを使う
+/// （本家 Mastodon は `pleroma` を返さないので従来どおり `muted`）。
+bool? mastodonThreadMuted({
+  required bool? muted,
+  required Map<String, dynamic>? pleroma,
+}) {
+  final threadMuted = pleroma?['thread_muted'];
+  return threadMuted is bool ? threadMuted : muted;
+}
+
 /// 受け取った `visibility` が「ローカルのみ」か (#1440)。
 bool mastodonVisibilityIsLocalOnly(String? visibility) =>
     visibility == akkomaLocalVisibility;
@@ -209,7 +223,7 @@ extension CapsicumMastodonStatusExtension on MastodonStatus {
       favourited: favourited ?? false,
       reblogged: reblogged ?? false,
       bookmarked: bookmarked ?? false,
-      threadMuted: muted,
+      threadMuted: mastodonThreadMuted(muted: muted, pleroma: pleroma),
       sensitive: sensitive ?? false,
       inReplyToId: inReplyToId,
       reblog: reblog?.toCapsicum(localHost, adminRoleIds: adminRoleIds),
