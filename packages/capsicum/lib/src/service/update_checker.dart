@@ -1,5 +1,4 @@
 import 'package:dio/dio.dart';
-import 'package:flutter/foundation.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
 
@@ -70,7 +69,7 @@ class UpdateChecker {
   /// 単純 semver 比較。`pubspec` の `1.30.0+85` / GitHub tag の `1.30.0` の
   /// どちらが渡されても `+` 以降は無視して dotted 数値比較する。pre-release
   /// (rc / beta 等) は capsicum では使っていないので扱わない。
-  @visibleForTesting
+  /// ⚠ App Store の版の比較（`StoreUpdateChecker`・#1417）にも使う。
   static bool isNewer(String latest, String current) {
     final latestParts = _parseVersion(latest);
     final currentParts = _parseVersion(current);
@@ -95,12 +94,15 @@ class UpdateChecker {
   }
 }
 
-/// [UpdateInfo.url] を開く。⚠ http(s) 以外で通すのは Microsoft Store の
-/// `ms-windows-store:` だけ（アプリが組んだ定数・#1416）。ほかは
-/// [launchUrlSafely] に任せる（GitHub の API が返した URL を含む）。
-Future<bool> openUpdatePage(Uri url) => url.scheme == 'ms-windows-store'
+/// [UpdateInfo.url] を開く。⚠ http(s) 以外で通すのは、ストアを直に開く
+/// `ms-windows-store:`（#1416）と `macappstore:`（#1417）だけ（どちらも
+/// アプリが組んだ定数）。ほかは [launchUrlSafely] に任せる（GitHub の API が
+/// 返した URL を含む）。
+Future<bool> openUpdatePage(Uri url) => _storeSchemes.contains(url.scheme)
     ? launchUrl(url)
     : launchUrlSafely(url, mode: LaunchMode.externalApplication);
+
+const _storeSchemes = {'ms-windows-store', 'macappstore'};
 
 /// 「新しい版があります」の知らせ (#641 / #1416)。出どころ（GitHub Releases /
 /// ストア）ごとに文面と開く先が違うので、組み立てた形で持つ。

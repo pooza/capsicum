@@ -8,6 +8,7 @@ import '../../provider/account_manager_provider.dart';
 import '../../provider/preferences_provider.dart';
 import '../../provider/update_check_provider.dart';
 import '../../service/push_registration_service.dart';
+import '../../service/store_update_checker.dart';
 import '../util/post_scope_display.dart';
 import '../widget/bottom_safe_area.dart';
 
@@ -123,13 +124,15 @@ class SettingsScreen extends ConsumerWidget {
                 trailing: const Icon(Icons.chevron_right),
                 onTap: () => context.push('/settings/preferred-apps'),
               ),
-            // ストア版の Android で、Google Play に新しい版があれば知らせる
-            // (#1416)。デスクトップは「デスクトップ」の画面にある。
+            // ストア版の Android / iOS で、ストアに新しい版があれば知らせる
+            // (#1416 / #1417)。デスクトップは「デスクトップ」の画面にある。
             if (!isDesktop && updateCheckSupported)
               SwitchListTile(
                 secondary: const Icon(Icons.system_update),
                 title: const Text('起動時に新しいバージョンを確認'),
-                subtitle: const Text('Google Play に新しいバージョンがあれば通知します'),
+                subtitle: Text(
+                  '${StoreUpdateChecker.storeName} に新しいバージョンがあれば通知します',
+                ),
                 value: ref.watch(updateCheckEnabledProvider),
                 onChanged: (value) => ref
                     .read(updateCheckEnabledProvider.notifier)
