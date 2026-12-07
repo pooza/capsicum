@@ -32,7 +32,7 @@ class _Probe extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) =>
-      Text(TickerMode.of(context) ? 'moving' : 'still');
+      Text(TickerMode.valuesOf(context).enabled ? 'moving' : 'still');
 }
 
 void main() {
