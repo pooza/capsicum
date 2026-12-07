@@ -203,7 +203,7 @@ capsicum は Mastodon 本家および Misskey 本家の API に対して実装�
 
 自前のサーバー側に機能が要るときは、まずモロヘイヤでできないかを見て、できなければ自前のフォーク（[pooza/mastodon](https://github.com/pooza/mastodon) / [pooza/misskey](https://github.com/pooza/misskey)）で持つ。⚠ **Misskey の上流（misskey-dev）には期待せず、催促もしない**（2026-11-19 pooza）。上流の Issue は年単位で動かないことがある（例: 登録時の自動フォロー misskey-dev/misskey#12451 は 2023-11 から open → フォークの [pooza/misskey#467](https://github.com/pooza/misskey/issues/467) で持つ）。⚠ ただしフォークの変更は差分が上流への追従のたびに衝突しうるので、小さく保つ。
 
-Pleroma 系（Akkoma）も同じ線で扱う（[#1287](https://github.com/pooza/capsicum/issues/1287)）。probing で Mastodon 系と判定されるので、Mastodon 互換の API の範囲の差（`/api/v2/instance` が無いときに v1 から読む・使えない API を「使えない」と見せる、など）は吸収し、プッシュ通知も対応する（[#1390](https://github.com/pooza/capsicum/issues/1390)）。⚠ **Akkoma 固有の機能（絵文字リアクション・Akkoma 形式の引用・MFM・バブル TL など）は当面やらない。**⚠⚠ **ただし恒久の方針ではない**（2026-11-17 pooza）。**段階的に Misskey 相当の機能を実装していきたい**意向があり、その頃には Akkoma 対応を積極的に謳う（アプリやサイトの「Mastodon / Misskey クライアント」の表現に Akkoma を加える）。＝ Akkoma は「フォークだから対応しない」側ではなく、**Mastodon / Misskey に次ぐ 3 つ目の系統として育てていく**対象。着手は段階ごとに Issue を起こしてから。
+Pleroma 系（Akkoma）も同じ線で扱う（[#1287](https://github.com/pooza/capsicum/issues/1287)）。probing で Mastodon 系と判定されるので、Mastodon 互換の API の範囲の差（`/api/v2/instance` が無いときに v1 から読む・使えない API を「使えない」と見せる、など）は吸収し、プッシュ通知も対応する（[#1390](https://github.com/pooza/capsicum/issues/1390)）。⚠ **Akkoma 固有の機能（絵文字リアクション・Akkoma 形式の引用・MFM・バブル TL など）は当面やらない。**⚠⚠ **ただし恒久の方針ではない**（2026-11-17 pooza）。**段階的に Misskey 相当の機能を実装していきたい**意向があり、その頃には Akkoma 対応を積極的に謳う（アプリやサイトの「Mastodon / Misskey クライアント」の表現に Akkoma を加える）。＝ Akkoma は「フォークだから対応しない」側ではなく、**Mastodon / Misskey に次ぐ 3 つ目の系統として育てていく**対象。着手は段階ごとに Issue を起こしてから。段階 3（Akkoma 固有機能）の棚卸しは [akkoma-gap-inventory.md](akkoma-gap-inventory.md)（#1410・2026-12-07・分類と枠は pooza の判断待ち）。
 
 ### 機能不足時の通知
 

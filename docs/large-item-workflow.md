@@ -57,7 +57,7 @@ v2.0 の大玉 3 本（デッキ・有償リレー・画像レイヤ）を、設
 - ⚠ **Mastodon のフォークの `main` は本家を追跡している。**うっかり `main` を見ると本家を読むことになる。⚠ **調査でブランチを切り替えたら元へ戻す**（戻し忘れた実績がある）
 - ⚠ **Mastodon 側に「フォーク固有の API」は無かった**（2026-08-25 実測）。「フォーク固有か」の列は空振りする前提で時間を配ってよい
 - ⚠ **サーバー側の設定の棚卸しは、見た目の設定を先に切る。**優先は「投稿の挙動を決める設定」→「読み方を決める設定」で、クライアント固有の見た目は対象外。Mastodon は Web UI の表示設定までサーバーに保存するので、切らないと母数が膨らむ
-- **Akkoma の母数**（[#1410](https://github.com/pooza/capsicum/issues/1410)）: 上流の `akkoma.dev/AkkomaGang/akkoma` をクローンして読む。ルーティングは `lib/pleroma/web/router.ex`、API の受け口は `lib/pleroma/web/api_spec/operations/`。⚠ **akkoma.dev は自動取得を弾く**（raw の URL が無関係なページを返す）ので、Web で読もうとしない
+- **Akkoma の母数**（[#1410](https://github.com/pooza/capsicum/issues/1410)・成果物は [akkoma-gap-inventory.md](akkoma-gap-inventory.md)）: 上流の `akkoma.dev/AkkomaGang/akkoma` をクローンして読む。ルーティングは `lib/pleroma/web/router.ex`、API の受け口は `lib/pleroma/web/api_spec/operations/`。⚠ **akkoma.dev は自動取得を弾く**（raw の URL が無関係なページを返す）ので、Web で読もうとしない
 
 ## 次の棚卸しの入口（3 本に共通する基準）
 
