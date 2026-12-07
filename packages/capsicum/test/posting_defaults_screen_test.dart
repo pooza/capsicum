@@ -23,6 +23,12 @@ class _Adapter extends Mock
   sent;
 
   @override
+  bool get supportsDefaultSensitive => true;
+
+  @override
+  bool get supportsDefaultLanguage => true;
+
+  @override
   Future<User> updatePostingDefaults({
     PostScope? scope,
     bool? sensitive,
@@ -57,6 +63,13 @@ class _AkkomaAdapter extends _Adapter implements LocalOnlyPostSupport {
 
   @override
   bool localOnlyAllowedWith(PostScope scope) => scope == PostScope.public;
+
+  /// ⚠ Akkoma は保存しない (#1443)。
+  @override
+  bool get supportsDefaultSensitive => false;
+
+  @override
+  bool get supportsDefaultLanguage => false;
 }
 
 const _key = AccountKey(
@@ -307,5 +320,26 @@ void main() {
       await tester.pumpAndSettle();
       expect(adapter.sent?.localOnly, isFalse);
     });
+  });
+
+  testWidgets('⚠⚠ 保存できない「閲覧注意」「言語」は出さず送らない（#1443・Akkoma）', (tester) async {
+    final (_, adapter) = await pump(
+      tester,
+      using: _AkkomaAdapter(),
+      user: const User(
+        id: 'me',
+        username: 'me',
+        defaultScope: PostScope.public,
+        defaultSensitive: false,
+      ),
+    );
+
+    expect(find.text('メディアを常に閲覧注意にする'), findsNothing);
+    expect(find.text('閲覧注意'), findsNothing, reason: '中身の無い見出しを残さない');
+    expect(find.text('言語'), findsNothing);
+    await tester.tap(find.text('保存'));
+    await tester.pumpAndSettle();
+    expect(adapter.sent?.sensitive, isNull);
+    expect(adapter.sent?.language, isNull);
   });
 }

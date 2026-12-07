@@ -100,8 +100,9 @@ class _PostingDefaultsScreenState extends ConsumerState<PostingDefaultsScreen> {
     try {
       final user = await support.updatePostingDefaults(
         scope: _scope,
-        sensitive: _sensitive,
-        language: _language,
+        // ⚠ 保存できない項目は送らない (#1443・Akkoma)。
+        sensitive: support.supportsDefaultSensitive ? _sensitive : null,
+        language: support.supportsDefaultLanguage ? _language : null,
         quotePolicy: effectiveDefaultQuotePolicy(_scope, _quotePolicy),
         spoilerField: _spoilerField,
         localOnly: _localOnly,
@@ -205,12 +206,18 @@ class _PostingDefaultsScreenState extends ConsumerState<PostingDefaultsScreen> {
                             ? (value) => setState(() => _localOnly = value)
                             : null,
                       ),
-                    const _Header('閲覧注意'),
-                    SwitchListTile(
-                      title: const Text('メディアを常に閲覧注意にする'),
-                      value: _sensitive,
-                      onChanged: (value) => setState(() => _sensitive = value),
-                    ),
+                    // ⚠ 保存できないサーバー（Akkoma）には出さない (#1443)。
+                    // 出すと「保存しました」と出て、開き直すと戻っている。
+                    if (_support!.supportsDefaultSensitive ||
+                        _spoilerField != null)
+                      const _Header('閲覧注意'),
+                    if (_support!.supportsDefaultSensitive)
+                      SwitchListTile(
+                        title: const Text('メディアを常に閲覧注意にする'),
+                        value: _sensitive,
+                        onChanged: (value) =>
+                            setState(() => _sensitive = value),
+                      ),
                     if (_spoilerField != null)
                       SwitchListTile(
                         title: const Text('CW の欄を最初から開いておく'),
@@ -219,24 +226,28 @@ class _PostingDefaultsScreenState extends ConsumerState<PostingDefaultsScreen> {
                         onChanged: (value) =>
                             setState(() => _spoilerField = value),
                       ),
-                    const _Header('言語'),
-                    Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 16),
-                      child: DropdownButton<String>(
-                        isExpanded: true,
-                        value: _language,
-                        items: [
-                          for (final entry in languages.entries)
-                            DropdownMenuItem(
-                              value: entry.key,
-                              child: Text(entry.value),
-                            ),
-                        ],
-                        onChanged: (value) {
-                          if (value != null) setState(() => _language = value);
-                        },
+                    if (_support!.supportsDefaultLanguage) ...[
+                      const _Header('言語'),
+                      Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 16),
+                        child: DropdownButton<String>(
+                          isExpanded: true,
+                          value: _language,
+                          items: [
+                            for (final entry in languages.entries)
+                              DropdownMenuItem(
+                                value: entry.key,
+                                child: Text(entry.value),
+                              ),
+                          ],
+                          onChanged: (value) {
+                            if (value != null) {
+                              setState(() => _language = value);
+                            }
+                          },
+                        ),
                       ),
-                    ),
+                    ],
                     if (_quotePolicy != null) ...[
                       const _Header('引用の許可'),
                       // ⚠ フォロワーのみの間は「許可しない」で固定する（Web と

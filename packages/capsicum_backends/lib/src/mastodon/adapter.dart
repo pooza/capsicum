@@ -2130,6 +2130,14 @@ class MastodonAdapter extends DecentralizedBackendAdapter
 
   // PostingDefaultsSupport (#1210)
 
+  /// ⚠ Akkoma は保存しない (#1443)。
+  @override
+  bool get supportsDefaultSensitive => !isAkkomaFamily(knownSoftwareName(host));
+
+  /// ⚠ Akkoma は持たない (#1443)。
+  @override
+  bool get supportsDefaultLanguage => !isAkkomaFamily(knownSoftwareName(host));
+
   @override
   Future<User> updatePostingDefaults({
     PostScope? scope,

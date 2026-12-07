@@ -10,6 +10,17 @@ import '../../model/user.dart';
 /// ⚠ **Mastodon だけ。**Misskey の `i/update` にも等価物はあるが、今回は作らない
 /// （2026-10-18 pooza 判断）。
 abstract mixin class PostingDefaultsSupport {
+  /// 「メディアを常に閲覧注意にする」を保存できるか (#1443)。
+  ///
+  /// ⚠⚠ **Akkoma は保存しない**（`update_credentials` が `source` のうち `privacy`
+  /// しか読まず、`source.sensitive` は常に false を返す）。出すと「保存しました」
+  /// と出て、開き直すと戻っている。
+  bool get supportsDefaultSensitive => true;
+
+  /// 投稿の言語の既定を保存できるか (#1443)。⚠ Akkoma は `source.language` を
+  /// 持たない（[supportsDefaultSensitive] と同じ理由で出さない）。
+  bool get supportsDefaultLanguage => true;
+
   /// null の項目は変えない。返すのは更新後の自分。
   ///
   /// - [scope]: 公開・ひかえめな公開・フォロワーのみ（⚠ Mastodon は DM を既定に

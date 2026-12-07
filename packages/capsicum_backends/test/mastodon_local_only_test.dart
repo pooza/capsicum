@@ -180,6 +180,18 @@ void main() {
       expect(http.lastBody!['visibility'], 'public');
     });
 
+    test('⚠ 投稿の既定の「閲覧注意」「言語」は Akkoma では保存できない（#1443）', () async {
+      await _remember('akkoma-defaults.example', 'akkoma');
+      await _remember('mastodon-defaults.example', 'mastodon');
+      final (akkoma, _) = await _adapter('akkoma-defaults.example');
+      final (mastodon, _) = await _adapter('mastodon-defaults.example');
+
+      expect(akkoma.supportsDefaultSensitive, isFalse);
+      expect(akkoma.supportsDefaultLanguage, isFalse);
+      expect(mastodon.supportsDefaultSensitive, isTrue);
+      expect(mastodon.supportsDefaultLanguage, isTrue);
+    });
+
     test('⚠ 名前が読めていないサーバーも Mastodon として扱う（出さない側）', () async {
       final (adapter, _) = await _adapter('never-probed-local.example');
       expect(adapter.supportsLocalOnlyPosts, isFalse);
