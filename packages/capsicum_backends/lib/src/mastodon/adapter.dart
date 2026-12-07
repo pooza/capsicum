@@ -2072,7 +2072,22 @@ class MastodonAdapter extends DecentralizedBackendAdapter
     final failedSteps = <String>[];
     Object? firstError;
     StackTrace? firstStack;
-    if (removeAvatar) {
+    // ⚠ Akkoma は削除の口が無く（404）、update_credentials に空文字で消す (#1447)。
+    final akkoma = isAkkomaFamily(knownSoftwareName(host));
+    if (akkoma && (removeAvatar || removeHeader)) {
+      try {
+        account = await client.resetAkkomaProfileImage(
+          avatar: removeAvatar,
+          header: removeHeader,
+        );
+      } catch (e, st) {
+        if (removeAvatar) failedSteps.add('avatar_remove');
+        if (removeHeader) failedSteps.add('header_remove');
+        firstError ??= e;
+        firstStack ??= st;
+      }
+    }
+    if (removeAvatar && !akkoma) {
       try {
         account = await client.deleteProfileAvatar();
       } catch (e, st) {
@@ -2081,7 +2096,7 @@ class MastodonAdapter extends DecentralizedBackendAdapter
         firstStack ??= st;
       }
     }
-    if (removeHeader) {
+    if (removeHeader && !akkoma) {
       try {
         account = await client.deleteProfileHeader();
       } catch (e, st) {
