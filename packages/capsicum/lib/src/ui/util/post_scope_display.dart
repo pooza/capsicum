@@ -93,3 +93,21 @@ bool canPostLocalOnly(BackendAdapter? adapter) =>
 bool localOnlyAllowedWith(BackendAdapter? adapter, PostScope scope) =>
     canPostLocalOnly(adapter) &&
     (adapter! as LocalOnlyPostSupport).localOnlyAllowedWith(scope);
+
+/// アカウントの既定の公開範囲と「ローカルのみ」(#1457)。
+///
+/// ⚠⚠ **投稿フォームと簡易投稿バーは必ずこれを通す。**簡易投稿バーは既定を読まず
+/// `PostDraft` の初期値（公開）のまま送っていたので、既定をひかえめ・フォロワー
+/// 限定・ローカルのみにしている Mastodon / Akkoma の利用者の投稿が公開で出ていた
+/// （#53 の仕様は「公開範囲はデフォルト値」）。
+///
+/// サーバーが既定を返さない（Misskey・#1185）ときは [fallback]。
+({PostScope scope, bool localOnly}) accountDefaultScope(
+  User? user,
+  BackendAdapter? adapter, {
+  PostScope fallback = PostScope.public,
+}) => (
+  scope: user?.defaultScope ?? fallback,
+  // 既定が「ローカルのみ」(#1440・Akkoma の `source.privacy == local`)。
+  localOnly: (user?.defaultLocalOnly ?? false) && canPostLocalOnly(adapter),
+);

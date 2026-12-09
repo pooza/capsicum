@@ -14,6 +14,7 @@ import '../../util/reentrancy_guard.dart';
 import '../util/hashtag_body.dart';
 import '../util/livecure_snackbar.dart';
 import '../util/post_account_confirm.dart';
+import '../util/post_scope_display.dart';
 import '../util/provider_scope_carrier.dart';
 import '../util/shortcode_warning_controller.dart';
 import '../util/visible_timeline.dart';
@@ -191,8 +192,19 @@ class _SimplePostBarState extends ConsumerState<SimplePostBar>
 
     setState(() => _sending = true);
     try {
+      // ⚠⚠ 公開範囲はアカウントの既定 (#1457)。投稿フォームと同じ関数で読む。
+      // 以前は `PostDraft` の初期値（公開）のまま送っていた。
+      final defaults = accountDefaultScope(
+        ref.read(currentAccountProvider)?.user,
+        adapter,
+      );
       final posted = await adapter.postStatus(
-        PostDraft(content: content, channelId: widget.channelId),
+        PostDraft(
+          content: content,
+          channelId: widget.channelId,
+          scope: defaults.scope,
+          localOnly: defaults.localOnly,
+        ),
       );
       // ⚠ 送れたなら投稿先は分かって書いている。尋ねる印を下ろす (#1306)。
       postAccountIdleTracker.clear();

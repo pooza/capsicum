@@ -565,12 +565,14 @@ class _ComposeScreenState extends ConsumerState<ComposeScreen>
   void _applyAccountDefaults() {
     final user = ref.read(currentAccountProvider)?.user;
     if (user == null) return;
-    if (user.defaultScope != null) _scope = user.defaultScope!;
-    // 既定が「ローカルのみ」(#1440・Akkoma の `source.privacy == local`)。
-    if (user.defaultLocalOnly &&
-        canPostLocalOnly(ref.read(currentAdapterProvider))) {
-      _localOnly = true;
-    }
+    // ⚠ 簡易投稿バーと同じ関数で読む (#1457)。
+    final defaults = accountDefaultScope(
+      user,
+      ref.read(currentAdapterProvider),
+      fallback: _scope,
+    );
+    _scope = defaults.scope;
+    if (defaults.localOnly) _localOnly = true;
     // ⚠ **知らない値は無視する。**上流が増やした policy を素通しで入れると、
     // メニューに無い値が選択済みとして残る（再編集の引き継ぎと同じ守り）。
     final quotePolicy = user.defaultQuotePolicy;
