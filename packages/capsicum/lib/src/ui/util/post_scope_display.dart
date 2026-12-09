@@ -94,6 +94,24 @@ bool localOnlyAllowedWith(BackendAdapter? adapter, PostScope scope) =>
     canPostLocalOnly(adapter) &&
     (adapter! as LocalOnlyPostSupport).localOnlyAllowedWith(scope);
 
+/// 下書きを戻すときの「ローカルのみ」（v2.17 のリリース PR #1460 の Codex P2）。
+///
+/// ⚠⚠ **選んでいない値は戻さない。**公開範囲・閲覧注意と同じ扱い（#1195）。
+/// 戻すと、既定を「ローカルのみ」にしたあとも、それより前の下書きの `false`
+/// が既定を上書きし、**公開で送られる**。#1440 より前の版は Akkoma の既定を
+/// 読めず、下書きに `false` が入っているので、更新した直後に当たる。
+///
+/// [chosen] は利用者が自分で切り替えたか（印が無い旧スロットは true に倒す）、
+/// [saved] は下書きの値、[current] はいまの既定から入れた値、
+/// [allowedWithScope] は戻したあとの公開範囲と組み合わせられるか。
+/// ⚠ 組み合わせられないなら、どちらの場合も外す（Akkoma は公開だけ）。
+bool localOnlyToRestore({
+  required bool chosen,
+  required bool saved,
+  required bool current,
+  required bool allowedWithScope,
+}) => (chosen ? saved : current) && allowedWithScope;
+
 /// アカウントの既定の公開範囲と「ローカルのみ」(#1457)。
 ///
 /// ⚠⚠ **投稿フォームと簡易投稿バーは必ずこれを通す。**簡易投稿バーは既定を読まず

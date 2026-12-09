@@ -31,7 +31,9 @@ List<String> scopeCopiesWithoutLocalOnly(String source) {
     if (match == null) continue;
     final from = RegExp.escape(match.group(1)!);
     final carries = RegExp(
-      '_localOnly = $from[!?]?\\.localOnly|_inheritLocalOnly\\($from!?\\)',
+      '_localOnly = $from[!?]?\\.localOnly|_inheritLocalOnly\\($from!?\\)'
+      // 下書きは選んだときだけ戻す（`localOnlyToRestore`・PR #1460 の Codex P2）。
+      '|saved: $from[!?]?\\.localOnly',
     );
     final end = (i + _window).clamp(0, lines.length);
     if (!lines.sublist(i, end).any(carries.hasMatch)) {
@@ -106,6 +108,15 @@ void main() {
         scopeCopiesWithoutLocalOnly(
           'if (x) _scope = before!.scope!;\n'
           '_localOnly = before?.localOnly ?? false;\n',
+        ),
+        isEmpty,
+      );
+      expect(
+        scopeCopiesWithoutLocalOnly(
+          '_scope = saved.scope!;\n'
+          '_localOnly = localOnlyToRestore(\n'
+          '  chosen: c,\n'
+          '  saved: saved.localOnly,\n',
         ),
         isEmpty,
       );

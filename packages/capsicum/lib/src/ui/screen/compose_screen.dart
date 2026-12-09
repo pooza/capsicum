@@ -2085,7 +2085,20 @@ class _ComposeScreenState extends ConsumerState<ComposeScreen>
         _sensitiveExplicit = true;
         _chosen.add(ComposeDraftStore.chosenSensitive);
       }
-      _localOnly = saved.localOnly;
+      // ⚠⚠ **ローカルのみも、選んだものだけ戻す**（PR #1460 の Codex P2）。
+      // 触っていない `false` を戻すと、既定を「ローカルのみ」にしていても
+      // 公開で送られる。戻した公開範囲と組み合わせられなければ外す。
+      final localOnlyChosen = saved.isChosen(ComposeDraftStore.chosenLocalOnly);
+      _localOnly = localOnlyToRestore(
+        chosen: localOnlyChosen,
+        saved: saved.localOnly,
+        current: _localOnly,
+        allowedWithScope: localOnlyAllowedWith(
+          ref.read(currentAdapterProvider),
+          _scope,
+        ),
+      );
+      if (localOnlyChosen) _chosen.add(ComposeDraftStore.chosenLocalOnly);
       // 指名の宛先も戻す (#1264)。名前とアイコンは下で取りにいく。
       for (final id in restoredRecipientIds) {
         _recipients[id] = null;
@@ -4145,6 +4158,7 @@ class _ComposeScreenState extends ConsumerState<ComposeScreen>
   /// 公開範囲を公開へ寄せる（画面に見える形で・黙って送り分けない）。
   void _toggleLocalOnly() => setState(() {
     _localOnly = !_localOnly;
+    _chosen.add(ComposeDraftStore.chosenLocalOnly);
     final adapter = ref.read(currentAdapterProvider);
     if (_localOnly && !localOnlyAllowedWith(adapter, _scope)) {
       _scope = PostScope.public;
@@ -4163,6 +4177,8 @@ class _ComposeScreenState extends ConsumerState<ComposeScreen>
         if (_localOnly &&
             !localOnlyAllowedWith(ref.read(currentAdapterProvider), scope)) {
           _localOnly = false;
+          // 範囲を選んだ結果として外れた ＝ これも選んだ値として残す。
+          _chosen.add(ComposeDraftStore.chosenLocalOnly);
         }
         // ⚠⚠ **ここだけが「利用者が選んだ」(#1195)。**`_scope` はフォームを
         // 開いた時点でアカウントの既定が入っているので、**値が入っていること
