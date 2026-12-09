@@ -110,14 +110,40 @@ Map<String, dynamic> extraWithProviderContainer(
 /// ⚠ 包んだ画面が生きている間、コンテナを[借りている][ProviderScopeLeases]
 /// ことにする (#1235)。持ち主（デッキ画面）が先に手放しても、画面が閉じるまで
 /// 破棄されない。
+///
+/// ⚠⚠ **開いた先の祖先と同じコンテナなら包み直さない**（#1456）。
+/// flutter_riverpod 2.6.1 は 1 つのコンテナに付いたスコープ全部へ予約を配り、
+/// 最初に組み立て直されたスコープが 1 回だけ実行する。スコープを 2 つにすると、
+/// 画面を閉じるフレームで外れかけのスコープが予約を抱えたまま残り、同じフレームの
+/// 2 回目の予約で debug の表明（`Only one task can be scheduled at a time`）が
+/// 落ちて赤画面になる（ホームから開いた投稿フォーム・release では起きない）。
 Widget withExtraProviderScope(Object? extra, Widget child) {
   final container = extra is Map ? extra[providerScopeExtraKey] : null;
   return container is ProviderContainer
       ? _ProviderScopeLease(
           container: container,
-          child: carryProviderScope(container, child),
+          child: _ScopeUnlessAmbient(container: container, child: child),
         )
       : child;
+}
+
+class _ScopeUnlessAmbient extends StatelessWidget {
+  const _ScopeUnlessAmbient({required this.container, required this.child});
+
+  final ProviderContainer container;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) =>
+      identical(
+        // ⚠ 祖先にスコープが無いこともある（`containerOf` だと投げる）。
+        context
+            .getInheritedWidgetOfExactType<UncontrolledProviderScope>()
+            ?.container,
+        container,
+      )
+      ? child
+      : carryProviderScope(container, child);
 }
 
 /// push 先の画面に貸しているコンテナの台帳 (#1235)。
