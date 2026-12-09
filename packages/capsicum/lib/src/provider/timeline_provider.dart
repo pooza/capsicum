@@ -165,7 +165,14 @@ FilterContext filterContextForTimeline(TimelineType type) => switch (type) {
   TimelineType.directMessages => FilterContext.public,
 };
 
-bool ownPostAppearsInTimeline(TimelineType type, Post post) {
+///
+/// [federatedIncludesLocalOnly] は「連合」にローカルのみも載るサーバーか
+/// （Akkoma・[LocalOnlyPostSupport.federatedTimelineIncludesLocalOnly]・#1440）。
+bool ownPostAppearsInTimeline(
+  TimelineType type,
+  Post post, {
+  bool federatedIncludesLocalOnly = false,
+}) {
   switch (type) {
     case TimelineType.home:
     case TimelineType.social:
@@ -173,7 +180,8 @@ bool ownPostAppearsInTimeline(TimelineType type, Post post) {
     case TimelineType.local:
       return post.scope == PostScope.public;
     case TimelineType.federated:
-      return post.scope == PostScope.public && !post.localOnly;
+      return post.scope == PostScope.public &&
+          (!post.localOnly || federatedIncludesLocalOnly);
     // 自分の投稿はこのサーバーのものなので、リモートのみには出ない (#1278)。
     case TimelineType.remote:
     case TimelineType.directMessages:
@@ -2241,7 +2249,16 @@ class TimelineNotifier
     // build 中・未構築なら何もしない（後続の REST / streaming が拾う）。
     if (current == null) return;
     // 表示中の TL 種別にこの投稿が実際に載るか（種別 × 公開範囲）で弾く (#814)。
-    if (!ownPostAppearsInTimeline(arg.type, post)) return;
+    final adapter = _adapterFor(ref.read(currentAccountProvider));
+    if (!ownPostAppearsInTimeline(
+      arg.type,
+      post,
+      federatedIncludesLocalOnly:
+          adapter is LocalOnlyPostSupport &&
+          (adapter as LocalOnlyPostSupport).federatedTimelineIncludesLocalOnly,
+    )) {
+      return;
+    }
     if (post.isHiddenIn(filterContext)) return;
     final hideLivecure = ref.read(hideLivecureProvider);
     if (hideLivecure && _hasLivecureTag(post)) return;

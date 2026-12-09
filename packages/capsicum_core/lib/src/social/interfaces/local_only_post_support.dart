@@ -16,4 +16,11 @@ abstract mixin class LocalOnlyPostSupport {
 
   /// 「ローカルのみ」と組み合わせられる公開範囲か。⚠ Akkoma は公開だけ。
   bool localOnlyAllowedWith(PostScope scope) => true;
+
+  /// 「連合」のタイムライン（REST）に、ローカルのみの投稿も載るか (#1440)。
+  ///
+  /// ⚠ Misskey のグローバルには載らない。Akkoma は、ログインしていれば載せて
+  /// 返す（`TimelineController.public` の `includes_local_public`）。自分の投稿の
+  /// 楽観挿入がこれと食い違うと、再読み込みするまで出ない（または幻の投稿になる）。
+  bool get federatedTimelineIncludesLocalOnly => false;
 }

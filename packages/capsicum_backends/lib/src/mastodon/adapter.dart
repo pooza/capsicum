@@ -2271,6 +2271,12 @@ class MastodonAdapter extends DecentralizedBackendAdapter
   @override
   bool localOnlyAllowedWith(PostScope scope) => scope == PostScope.public;
 
+  /// ⚠ Akkoma は「連合」の REST にもローカルのみを載せる（ログイン時）。
+  /// ストリーミングの `public` には流さない（`public:local` だけ）ので、
+  /// 自分の投稿は楽観挿入で入れないと再読み込みまで出ない。
+  @override
+  bool get federatedTimelineIncludesLocalOnly => supportsLocalOnlyPosts;
+
   // PostingDefaultsSupport (#1210)
 
   /// ⚠ Akkoma は保存しない (#1443)。
