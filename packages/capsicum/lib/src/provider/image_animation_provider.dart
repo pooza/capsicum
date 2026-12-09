@@ -1,0 +1,144 @@
+import 'dart:async';
+
+import 'package:battery_plus/battery_plus.dart';
+import 'package:flutter/widgets.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import 'preferences_provider.dart';
+
+/// 電源の状態 (#1427)。分からないときは [unknown]（動かす側に倒す）。
+@immutable
+class PowerState {
+  const PowerState({required this.onBattery, required this.saving});
+
+  /// バッテリで動作している（電源につながっていない）。
+  final bool onBattery;
+
+  /// 省電力モード（iOS の低電力モード・Android のバッテリーセーバー・Windows の
+  /// 節電機能・macOS の低電力モード）。⚠ Linux は取れない（battery_plus が
+  /// 実装していない）ので常に false。
+  final bool saving;
+
+  /// バッテリの無いデスクトップ・取れない端末。
+  static const unknown = PowerState(onBattery: false, saving: false);
+
+  @override
+  bool operator ==(Object other) =>
+      other is PowerState &&
+      other.onBattery == onBattery &&
+      other.saving == saving;
+
+  @override
+  int get hashCode => Object.hash(onBattery, saving);
+
+  @override
+  String toString() => 'PowerState(onBattery: $onBattery, saving: $saving)';
+}
+
+/// 電源の状態を読む口。テストで差し替える。
+abstract class PowerStateSource {
+  /// 充電の状態が変わるたびに流れる（購読した直後に 1 回流れる）。
+  Stream<BatteryState> get stateChanges;
+
+  /// 省電力モードか。取れなければ例外。
+  Future<bool> get isSaving;
+}
+
+class _BatteryPlusSource implements PowerStateSource {
+  final _battery = Battery();
+
+  @override
+  Stream<BatteryState> get stateChanges => _battery.onBatteryStateChanged;
+
+  @override
+  Future<bool> get isSaving => _battery.isInBatterySaveMode;
+}
+
+/// テストで差し替える（`overrideWithValue`）。
+final powerStateSourceProvider = Provider<PowerStateSource>(
+  (ref) => _BatteryPlusSource(),
+);
+
+/// [state] がバッテリで動作中を指すか。
+///
+/// ⚠ `unknown` はバッテリの無いデスクトップ（Windows の `NoBattery`・Linux で
+/// UPower の表示用デバイスが無い）でも返るので、**電源につながっている側**に
+/// 数える（2026-11-26 pooza「バッテリの無いデスクトップは動かす側に倒す」）。
+@visibleForTesting
+bool isOnBattery(BatteryState state) => state == BatteryState.discharging;
+
+/// 電源の状態 (#1427)。アプリの寿命のあいだ購読し続ける。
+///
+/// ⚠ **購読を途中で切らない。**battery_plus の Linux 実装は、購読を切ると
+/// 内部の StreamController を close し、以後の購読が流れなくなる。
+///
+/// 省電力モードは変化を受け取れない（battery_plus に流れが無い）ので、充電の
+/// 状態が変わったときと、アプリが前面に戻ったときに読み直す。
+final powerStateProvider = NotifierProvider<PowerStateNotifier, PowerState>(
+  PowerStateNotifier.new,
+);
+
+class PowerStateNotifier extends Notifier<PowerState>
+    with WidgetsBindingObserver {
+  StreamSubscription<BatteryState>? _sub;
+  BatteryState _battery = BatteryState.unknown;
+
+  @override
+  PowerState build() {
+    final source = ref.watch(powerStateSourceProvider);
+    try {
+      _sub = source.stateChanges.listen(
+        (s) {
+          _battery = s;
+          unawaited(_refresh(source));
+        },
+        // UPower が無い・プラットフォームの実装が無いなど。分からないまま。
+        onError: (Object _) {},
+      );
+    } catch (_) {
+      // 同上（購読そのものが投げる実装がある）。
+    }
+    WidgetsBinding.instance.addObserver(this);
+    ref.onDispose(() {
+      _sub?.cancel();
+      WidgetsBinding.instance.removeObserver(this);
+    });
+    return PowerState.unknown;
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      unawaited(_refresh(ref.read(powerStateSourceProvider)));
+    }
+  }
+
+  Future<void> _refresh(PowerStateSource source) async {
+    var saving = false;
+    try {
+      saving = await source.isSaving;
+    } catch (_) {
+      // Linux など取れない端末。省電力ではない扱い。
+    }
+    state = PowerState(onBattery: isOnBattery(_battery), saving: saving);
+  }
+}
+
+/// [policy] と [power] から、動く画像を動かすかを決める (#1427)。
+@visibleForTesting
+bool shouldAnimateImages(AnimatedImagePolicy policy, PowerState power) =>
+    switch (policy) {
+      AnimatedImagePolicy.always => true,
+      AnimatedImagePolicy.never => false,
+      AnimatedImagePolicy.auto => !power.onBattery && !power.saving,
+    };
+
+/// 動く画像を、いま動かすか (#1427)。`AnimatedImageGate` が読む。
+final imagesAnimateProvider = Provider<bool>((ref) {
+  final policy = ref.watch(animatedImagePolicyProvider);
+  // ⚠ 「常に」の 2 つは電源の状態を見ない（購読も始めない）。
+  if (policy != AnimatedImagePolicy.auto) {
+    return shouldAnimateImages(policy, PowerState.unknown);
+  }
+  return shouldAnimateImages(policy, ref.watch(powerStateProvider));
+});

@@ -184,4 +184,42 @@ void main() {
       );
     });
   });
+
+  group('Akkoma: pleroma.thread_muted を優先する (#1442)', () {
+    Post post(Map<String, dynamic> overrides) => MastodonStatus.fromJson(
+      _status(overrides),
+    ).toCapsicum('akkoma.example');
+
+    test('⚠⚠ 投稿者をミュートしただけ（muted=true・thread_muted=false）は会話のミュートではない', () {
+      expect(
+        post({
+          'muted': true,
+          'pleroma': {'thread_muted': false},
+        }).threadMuted,
+        isFalse,
+        reason: '「会話のミュートを解除」を出すと、押しても空振りする',
+      );
+    });
+
+    test('会話をミュートしていれば true', () {
+      expect(
+        post({
+          'muted': true,
+          'pleroma': {'thread_muted': true},
+        }).threadMuted,
+        isTrue,
+      );
+    });
+
+    test('⚠ pleroma が無い・thread_muted が無いなら muted のまま（本家 Mastodon）', () {
+      expect(post({'muted': true}).threadMuted, isTrue);
+      expect(
+        post({
+          'muted': true,
+          'pleroma': {'local': true},
+        }).threadMuted,
+        isTrue,
+      );
+    });
+  });
 }

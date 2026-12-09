@@ -1,6 +1,8 @@
 import 'dart:async';
 
+import 'package:capsicum/src/ui/util/provider_scope_carrier.dart';
 import 'package:capsicum/src/ui/widget/hover_users_overlay.dart';
+import 'package:capsicum/src/ui/widget/user_avatar.dart';
 import 'package:capsicum/src/util/shared_preferences_cache.dart';
 import 'package:capsicum_core/capsicum_core.dart';
 import 'package:flutter/gestures.dart';
@@ -39,7 +41,7 @@ class _ChipState extends ConsumerState<_Chip> with HoverUsersOverlay {
   Widget build(BuildContext context) => MouseRegion(
     onEnter: (_) => hoverEnter(),
     onExit: (_) => hoverExit(),
-    child: const SizedBox(width: 80, height: 20, child: Text('お気に入り 4')),
+    child: const SizedBox(width: 80, height: 20, child: Text('いいね 4')),
   );
 }
 
@@ -139,5 +141,39 @@ void main() {
     await enter(tester, mouse);
     await tester.pump();
     expect(find.text('取得できませんでした'), findsOneWidget);
+  });
+
+  // #1438: Overlay はカラムの ProviderScope の外に積まれる。何もしないと、
+  // アイコンの形がカラムではなく現在のアカウント（ルート）で決まる。
+  testWidgets('⚠ 一覧のアイコンは、開いたカラムのスコープで描く', (tester) async {
+    final column = ProviderContainer();
+    addTearDown(column.dispose);
+    await tester.pumpWidget(
+      ProviderScope(
+        child: MaterialApp(
+          home: Scaffold(
+            body: Center(
+              child: carryProviderScope(
+                column,
+                _Chip(cacheKey: 'scope', fetch: () async => const [alice]),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+    await mouse.addPointer(location: Offset.zero);
+    addTearDown(mouse.removePointer);
+    await enter(tester, mouse);
+    await tester.pump();
+
+    final avatar = find.byType(UserAvatar);
+    expect(avatar, findsOneWidget, reason: '一覧が出ていない（前提が崩れた）');
+    expect(
+      ProviderScope.containerOf(tester.element(avatar)),
+      same(column),
+      reason: 'Overlay の中身がカラムのスコープの外で描かれている',
+    );
   });
 }

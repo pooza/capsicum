@@ -1228,6 +1228,20 @@ class AccountManagerNotifier extends Notifier<AccountManagerState> {
       }
     }
     final softwareVersion = await softwareVersionFuture;
+    // ⚠⚠ Akkoma のフィルターは、判別が済んでから読む（v2.17 のリリース前レビュー
+    // 🔴）。上の getMyself は probe と並列なので、中の読み込みはたいてい Akkoma と
+    // 分からずに抜けている。⚠ タイムラインより先（アカウントを state に入れる前）。
+    if (adapter is MastodonAdapter) {
+      await adapter.ensureClientFilters();
+      final filtersError = adapter.clientFiltersError;
+      if (filtersError != null) {
+        debugLogException(
+          'capsicum: restoreSessions: Akkoma filters failed for '
+          '${sentrySafeAccountKey(keyStr)}',
+          filtersError,
+        );
+      }
+    }
 
     final account = Account(
       key: accountKey,

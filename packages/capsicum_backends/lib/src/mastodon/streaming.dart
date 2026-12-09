@@ -6,6 +6,7 @@ import 'package:fediverse_objects/fediverse_objects.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
 
 import '../reconnecting_socket.dart';
+import 'akkoma_filters.dart';
 import 'extensions.dart';
 
 /// サーバーが購読を断った (#1353)。観測へ流すための例外で、投げない。
@@ -31,14 +32,18 @@ class StreamSubscriptionRefused implements Exception {
 /// ⚠ **チャンネルは Mastodon に存在しない。**
 typedef MastodonStreamTarget = ({String stream, String? tag, String? list});
 
-MastodonStreamTarget? mastodonStreamTarget(TabType tab) {
+///
+/// ⚠ [akkoma] が true なら「リモートのみ」は張らない (#1441)。Akkoma の
+/// `public:remote` は**特定のサーバーの TL**（`instance` 引数が必須の別物）で、
+/// 引数無しでは握手が 404 になり、再接続を上限まで繰り返して止まっていた。
+MastodonStreamTarget? mastodonStreamTarget(TabType tab, {bool akkoma = false}) {
   switch (tab) {
     case TimelineTab(type: final type):
       final name = switch (type) {
         TimelineType.home => 'user',
         TimelineType.local => 'public:local',
         TimelineType.federated => 'public',
-        TimelineType.remote => 'public:remote',
+        TimelineType.remote when !akkoma => 'public:remote',
         // DM には専用ストリームが無い。'user' へ落とすと DM タブに DM でない
         // 投稿が混ざる (#793)。social も Mastodon には無い。
         _ => null,
@@ -74,7 +79,13 @@ MastodonStreamTarget? mastodonStreamTarget(TabType tab) {
 /// （全角 → 半角など）とずれるので、そちらの作法に任せる。⚠⚠ その確かめが
 /// 当てにならないタグを残りに含む条件には、張らない
 /// （`HashtagQuery.verifiableOnDevice`）。
-List<String>? mastodonHashtagSubscriptions(TabType tab) {
+///
+/// ⚠⚠ [akkoma] が true なら張らない (#1441)。Akkoma の接続後の `subscribe` は
+/// `Streamer.get_topic(stream, …, %{})` と**空の引数で**組み立てるので `tag` が
+/// 渡らず、`bad_topic` をログに残すだけで**何も返さない**（接続は生きて見え、
+/// 投稿は 1 件も来ない・#1343 の「断られた」も効かない）。再取得で更新する。
+List<String>? mastodonHashtagSubscriptions(TabType tab, {bool akkoma = false}) {
+  if (akkoma) return null;
   if (tab is! HashtagTab) return null;
   final query = tab.query;
   if (query.singleTag != null) return null; // 1 つなら接続の URL で張る
@@ -88,9 +99,10 @@ List<String>? mastodonHashtagSubscriptions(TabType tab) {
 }
 
 /// [tab] にライブ更新を張れるか。
-bool mastodonCanStream(TabType tab) =>
-    mastodonStreamTarget(tab) != null ||
-    mastodonHashtagSubscriptions(tab) != null;
+/// ⚠ [akkoma] は Akkoma 系のサーバーか (#1441)。張れない購読が違う。
+bool mastodonCanStream(TabType tab, {bool akkoma = false}) =>
+    mastodonStreamTarget(tab, akkoma: akkoma) != null ||
+    mastodonHashtagSubscriptions(tab, akkoma: akkoma) != null;
 
 class MastodonStreaming with ReconnectTuning, StreamConnectionStateReporter {
   final String host;
@@ -173,18 +185,26 @@ class MastodonStreaming with ReconnectTuning, StreamConnectionStateReporter {
     this.onConnectionState,
     this.onDisconnect,
     this.channelFactory,
+    this.akkoma = false,
+    this.clientFilters,
   });
+
+  /// Akkoma 系のサーバーか (#1441)。張れない購読が違う（[mastodonCanStream]）。
+  final bool akkoma;
+
+  /// Akkoma のフィルター (#1444)。⚠ 読み直しが届くよう、値ではなく取り出し方で持つ。
+  final List<AkkomaV1Filter> Function()? clientFilters;
 
   Stream<Post> connect(TabType tab) {
     // 対応する stream を持たないタブは購読しない (#793 / #1098)。既定の 'user'
     // へ落とすと、そのタブが裏でホームを購読することになる。
-    if (!mastodonCanStream(tab)) return const Stream.empty();
+    if (!mastodonCanStream(tab, akkoma: akkoma)) return const Stream.empty();
     _controller?.close();
     _controller = StreamController<Post>.broadcast(onCancel: dispose);
 
-    final target = mastodonStreamTarget(tab);
+    final target = mastodonStreamTarget(tab, akkoma: akkoma);
     final subscriptions = target == null
-        ? mastodonHashtagSubscriptions(tab)
+        ? mastodonHashtagSubscriptions(tab, akkoma: akkoma)
         : null;
     _subscriptionCount = subscriptions?.length ?? 1;
     final uri = Uri(
@@ -317,7 +337,13 @@ class MastodonStreaming with ReconnectTuning, StreamConnectionStateReporter {
       // (#1277)。同じ id は 1 回だけ流す。
       if (!_seenIds.add(status.id)) return;
       if (_seenIds.length > _seenIdsLimit) _seenIds.remove(_seenIds.first);
-      _controller?.add(status.toCapsicum(host, adminRoleIds: adminRoleIds));
+      _controller?.add(
+        status.toCapsicum(
+          host,
+          adminRoleIds: adminRoleIds,
+          clientFilters: clientFilters?.call() ?? const [],
+        ),
+      );
     } catch (e, st) {
       // raw payload を捨てる前に観測層へ流す。サーバー側 schema 変更や
       // パース失敗を「ストリーミング来ない」だけで気付けなくなるのを避ける

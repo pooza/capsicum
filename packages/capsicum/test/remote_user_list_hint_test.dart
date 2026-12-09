@@ -79,6 +79,47 @@ void main() {
       );
     });
 
+    test('⚠ 開く先のホストが文言のホストと違えば、入口を出さない（#1438）', () {
+      Post withUrl(String url) => Post(
+        id: 'p1',
+        postedAt: DateTime(2026, 11, 30),
+        author: const User(id: 'a1', username: 'alice', host: 'remote.example'),
+        favouriteCount: 4,
+        url: url,
+      );
+      final origin = remoteUserListOrigin(
+        mastodon,
+        _favourited,
+        withUrl('https://evil.example/@alice/1'),
+      );
+      expect(origin?.domain, 'remote.example', reason: '注記は出す');
+      expect(origin?.url, isNull, reason: '別のホストへ連れて行かない');
+      expect(
+        remoteUserListOrigin(
+          mastodon,
+          _favourited,
+          withUrl('javascript:alert(1)'),
+        )?.url,
+        isNull,
+      );
+    });
+
+    test('urlBelongsToDomain の読み分け', () {
+      bool ok(String url, String domain) =>
+          urlBelongsToDomain(Uri.parse(url), domain);
+      expect(ok('https://remote.example/@a/1', 'remote.example'), isTrue);
+      expect(ok('https://REMOTE.example/@a/1', 'remote.example'), isTrue);
+      // アカウントのドメインと Web のホストを分けた構成（どちらの向きも）。
+      expect(ok('https://social.example.com/@a/1', 'example.com'), isTrue);
+      expect(ok('https://example.com/@a/1', 'social.example.com'), isTrue);
+      expect(ok('https://evil.example/@a/1', 'remote.example'), isFalse);
+      // 名前の後ろが一致するだけのものは当てない。
+      expect(ok('https://notremote.example/@a/1', 'remote.example'), isFalse);
+      // 1 段のホストへは逆向きでも当てない。
+      expect(ok('https://com/@a/1', 'example.com'), isFalse);
+      expect(ok('ftp://remote.example/x', 'remote.example'), isFalse);
+    });
+
     test('Misskey と、ほかの種類の一覧は当たらない', () {
       final misskey = _Misskey();
       when(() => misskey.host).thenReturn('local.example');

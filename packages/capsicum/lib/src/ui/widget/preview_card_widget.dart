@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../provider/preferences_provider.dart';
 import '../util/fediverse_link.dart';
+import 'animated_image_gate.dart';
 
 /// 本文中の URL に付くプレビューカード（OGP）。
 ///
@@ -50,12 +51,15 @@ class PreviewCardWidget extends ConsumerWidget {
   }
 
   Widget _buildImage(ThemeData theme, PreviewCardMode mode) {
-    final image = Image.network(
-      card.imageUrl!,
-      width: double.infinity,
-      height: imageHeight,
-      fit: BoxFit.cover,
-      errorBuilder: (_, _, _) => _buildImagePlaceholder(theme),
+    // 動く OGP 画像を設定と電源の状態に合わせて止める (#1427)。
+    final Widget image = AnimatedImageGate(
+      child: Image.network(
+        card.imageUrl!,
+        width: double.infinity,
+        height: imageHeight,
+        fit: BoxFit.cover,
+        errorBuilder: (_, _, _) => _buildImagePlaceholder(theme),
+      ),
     );
     // blur 時のみ filter を被せる。非 blur 時に identity (no-op) の filter を
     // 被せると render が黒に落ちる事例があるため（#491・添付画像側と同じ扱い）。

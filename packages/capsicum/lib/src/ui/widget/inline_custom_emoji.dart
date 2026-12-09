@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import 'animated_image_gate.dart';
+
 /// カスタム絵文字の URL → アスペクト比（幅 ÷ 高さ）を覚えるプロセス内キャッシュ
 /// (#1032)。
 ///
@@ -248,7 +250,6 @@ class _InlineCustomEmojiState extends State<InlineCustomEmoji> {
 
   @override
   Widget build(BuildContext context) {
-    final ratio = _ratio;
     final maxWidthFactor = widget.maxWidthFactor;
     return ConstrainedBox(
       // 既定では幅に固定の cap を置かない (#858)。`WidgetSpan` の子には
@@ -261,30 +262,36 @@ class _InlineCustomEmojiState extends State<InlineCustomEmoji> {
             ? double.infinity
             : widget.size * maxWidthFactor,
       ),
-      child: Image(
-        image: _provider,
-        height: widget.size,
-        // デコード前に幅を予約する (#1032)。ここが null だと
-        // `_sizeForConstraints` が `constraints.smallest` を返して**幅 0**
-        // になり、デコード後に折り返しが変わって投稿の高さが動く。
-        //
-        // ⚠ **これは幅の cap ではない。**既知の比なら `size * ratio` は
-        // デコード後に `constrainSizeAndAttemptToPreserveAspectRatio` が出す値と
-        // 一致し、利用可能幅を超えるぶんは従来どおり `enforce` で頭打ちになる
-        // （#858 の「横長絵文字を潰さない」は維持される）。
-        //
-        // 未知のとき正方形（比 1）で置くのは、初見の絵文字は原理的に寸法が
-        // 分からないため。0 を置くより実寸に近く、大半を占める正方形の絵文字では
-        // ズレが 0 になる。
-        width: widget.size * (ratio ?? 1.0),
-        fit: BoxFit.contain,
-        // ⚠ `errorBuilder` の戻り値には width / height が掛からない
-        // (`_ImageState.build` が RawImage ごと差し替える)。フォールバックの
-        // 文字サイズは従来どおり据え置き。
-        errorBuilder: (_, _, _) =>
-            widget.fallback ??
-            Text(':${widget.shortcode}:', style: const TextStyle(fontSize: 14)),
-      ),
+      // 動く絵文字を設定と電源の状態に合わせて止める (#1427)。
+      child: AnimatedImageGate(child: _image()),
+    );
+  }
+
+  Widget _image() {
+    final ratio = _ratio;
+    return Image(
+      image: _provider,
+      height: widget.size,
+      // デコード前に幅を予約する (#1032)。ここが null だと
+      // `_sizeForConstraints` が `constraints.smallest` を返して**幅 0**
+      // になり、デコード後に折り返しが変わって投稿の高さが動く。
+      //
+      // ⚠ **これは幅の cap ではない。**既知の比なら `size * ratio` は
+      // デコード後に `constrainSizeAndAttemptToPreserveAspectRatio` が出す値と
+      // 一致し、利用可能幅を超えるぶんは従来どおり `enforce` で頭打ちになる
+      // （#858 の「横長絵文字を潰さない」は維持される）。
+      //
+      // 未知のとき正方形（比 1）で置くのは、初見の絵文字は原理的に寸法が
+      // 分からないため。0 を置くより実寸に近く、大半を占める正方形の絵文字では
+      // ズレが 0 になる。
+      width: widget.size * (ratio ?? 1.0),
+      fit: BoxFit.contain,
+      // ⚠ `errorBuilder` の戻り値には width / height が掛からない
+      // (`_ImageState.build` が RawImage ごと差し替える)。フォールバックの
+      // 文字サイズは従来どおり据え置き。
+      errorBuilder: (_, _, _) =>
+          widget.fallback ??
+          Text(':${widget.shortcode}:', style: const TextStyle(fontSize: 14)),
     );
   }
 }

@@ -242,6 +242,17 @@ void main() {
       );
       expect(stored, ['2', '3', '4', '5', '6', '7', '8', '9']);
     });
+
+    test('⚠ 同時に控えても落とさない（読む・足す・書くを直列に通す・#1438）', () async {
+      await Future.wait([
+        for (var i = 0; i < 5; i++)
+          MastodonPushRefetch.noteShown('$i', 'race@example.com'),
+      ]);
+      final stored = await SharedPreferencesAsync().getStringList(
+        'capsicum_push_shown_ids_race@example.com',
+      );
+      expect(stored, ['0', '1', '2', '3', '4']);
+    });
   });
 
   group('fetchLatest', () {

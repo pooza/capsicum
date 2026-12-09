@@ -240,7 +240,7 @@ void main() {
     });
 
     test('_guard の本体を切り出せている', () {
-      final body = functionBody(masked(), guardSignature);
+      final body = functionBody(masked(), guardSignature) ?? '';
       expect(body, isNotEmpty, reason: '_guard のシグネチャが変わった。検査も直す');
       expect(body, contains('body()'));
     });
@@ -249,13 +249,13 @@ void main() {
       const source =
           'Future<T> _guard<T>(Duration d, String o, F body) async '
           '{ if (x) { throw y; } return z; } void other() { body(); }';
-      final body = functionBody(source, guardSignature);
+      final body = functionBody(source, guardSignature) ?? '';
       expect(body, contains('return z;'));
       expect(body, isNot(contains('other')));
     });
 
     test('_guard は probe を通ってから触る', () {
-      final body = functionBody(masked(), guardSignature);
+      final body = functionBody(masked(), guardSignature) ?? '';
       final probe = body.indexOf('SecretServiceProbe.isResponsive()');
       final touch = body.indexOf('body()');
 
@@ -278,7 +278,7 @@ void main() {
     test('⚠ 応答しないときは null ではなく TimeoutException を投げる', () {
       // ⚠ **null に潰すと「secret が存在しない」と区別がつかずログアウト扱い。**
       // #1085 のコメントで明示された制約で、probe 経路でも同じ。
-      final body = functionBody(masked(), guardSignature);
+      final body = functionBody(masked(), guardSignature) ?? '';
       final thrown = body.indexOf('throw TimeoutException');
       expect(thrown, isNot(-1), reason: 'probe が false のときに投げていない');
       expect(
@@ -564,23 +564,4 @@ List<String> unguardedStorageUses(String code) {
     }
   }
   return offenders;
-}
-
-/// [signature] の直後の `{` から、対応する `}` までを返す。見つからなければ空。
-///
-/// ⚠ 呼び出し側でコメントと文字列を潰してから渡すこと（中の括弧を数えない）。
-String functionBody(String code, String signature) {
-  final start = code.indexOf(signature);
-  if (start < 0) return '';
-  final open = code.indexOf('{', start);
-  if (open < 0) return '';
-  var depth = 0;
-  for (var i = open; i < code.length; i++) {
-    if (code[i] == '{') depth++;
-    if (code[i] == '}') {
-      depth--;
-      if (depth == 0) return code.substring(open, i + 1);
-    }
-  }
-  return '';
 }

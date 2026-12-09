@@ -8,7 +8,7 @@ import 'preferences_provider.dart';
 ///
 /// - 直配ビルド（Linux の AppImage）: GitHub Releases と比べる
 /// - ストア版の Windows / Android: ストアそのものに聞く
-/// - それ以外（iOS / macOS は #1417）: 確かめない
+/// - ストア版の iOS / macOS: iTunes の lookup でストアの版と比べる（#1417）
 bool get updateCheckSupported =>
     kIsDirectChannelBuild || StoreUpdateChecker.isSupported;
 

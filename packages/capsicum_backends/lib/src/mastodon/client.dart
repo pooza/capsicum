@@ -1861,6 +1861,31 @@ class MastodonClient {
     return MastodonAccount.fromJson(response.data as Map<String, dynamic>);
   }
 
+  /// GET /api/v1/filters — Akkoma のフィルター（v1・#1444）。生の JSON を返す。
+  Future<List<dynamic>> getV1Filters() async {
+    final response = await dio.get('/api/v1/filters');
+    return response.data as List<dynamic>;
+  }
+
+  /// Akkoma でアイコン・ヘッダーを既定へ戻す (#1447)。
+  ///
+  /// ⚠ Akkoma には `DELETE /api/v1/profile/*` が無い（404）。代わりに
+  /// `update_credentials` の `avatar` / `header` に**空文字**を送ると消える
+  /// （`AccountController.update_credentials` の `user_image_value`）。
+  Future<MastodonAccount> resetAkkomaProfileImage({
+    required bool avatar,
+    required bool header,
+  }) async {
+    final response = await dio.patch(
+      '/api/v1/accounts/update_credentials',
+      data: FormData.fromMap({
+        if (avatar) 'avatar': '',
+        if (header) 'header': '',
+      }),
+    );
+    return MastodonAccount.fromJson(response.data as Map<String, dynamic>);
+  }
+
   /// POST /api/v1/markers
   Future<void> saveMarkers({
     String? homeLastReadId,

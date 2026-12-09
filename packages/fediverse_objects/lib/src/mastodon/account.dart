@@ -55,6 +55,10 @@ class MastodonAccount {
   final List<Map<String, dynamic>> fields;
   final List<Map<String, dynamic>>? emojis;
   final Map<String, dynamic>? source;
+
+  /// Akkoma / Pleroma の拡張（`pleroma.hide_follows_count` など・#1446）。本家
+  /// Mastodon では null。
+  final Map<String, dynamic>? pleroma;
   final String? url;
   final DateTime? createdAt;
 
@@ -109,6 +113,7 @@ class MastodonAccount {
     this.fields = const [],
     this.emojis,
     this.source,
+    this.pleroma,
     this.url,
     this.createdAt,
     this.moved,

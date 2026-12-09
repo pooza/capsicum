@@ -37,6 +37,18 @@ const _akkomaFamily = {'akkoma', 'pleroma'};
 bool isAkkomaFamily(String? softwareName) =>
     _akkomaFamily.contains(softwareName);
 
+/// `/api/v1/instance` の `version`（`2.7.2 (compatible; Akkoma 3.15.2)` の形）から、
+/// Akkoma 系のソフトウェア名（小文字）を読む (#1438)。読めなければ null。
+/// ⚠ Mastodon の版（`4.7.6` や `5.0.0+bshockdon`）には当たらない。
+String? akkomaFamilyFromInstanceVersion(String? version) {
+  if (version == null) return null;
+  final match = RegExp(
+    r'\(compatible;\s*(akkoma|pleroma)\b',
+    caseSensitive: false,
+  ).firstMatch(version);
+  return match?.group(1)!.toLowerCase();
+}
+
 const _misskeyForks = {
   'misskey',
   'firefish',
@@ -137,6 +149,14 @@ Future<InstanceProbe?> _probeViaNodeInfo(Dio dio, String host) async {
   } on DioException {
     // 到達不能 / NodeInfo 未提供。フォールバックに委ねる。
     return null;
+  } on FormatException {
+    // ⚠ 200 で JSON でないもの（メンテナンス画面の HTML など）。ここで止めると
+    // フォールバックの `/api/v1/instance` まで届かず、Akkoma と覚えられない
+    // （v2.17 のリリース前レビュー）。
+    return null;
+  } on TypeError {
+    // 形が違う（`links` / `href` / `software` が想定の型でない）。同上。
+    return null;
   }
 }
 
@@ -172,9 +192,16 @@ Future<InstanceProbe?> _probeViaEndpoints(Dio dio, String host) async {
     final res = await dio.get('https://$host/api/v1/instance');
     if (res.statusCode == 200) {
       final data = _ensureMap(res.data);
+      final version = data['version'] as String?;
+      // ⚠ NodeInfo が読めなかったときも、Akkoma 系なら覚えておく（#1438）。
+      // 覚えていないと Mastodon として扱われ、お知らせのリアクションを押して
+      // 404 になる。Akkoma / Pleroma の版は `2.7.2 (compatible; Akkoma 3.x)` の形。
+      // ⚠ [InstanceProbe.softwareName] は null のまま（上の注記のとおり）。
+      final family = akkomaFamilyFromInstanceVersion(version);
+      if (family != null) _knownSoftwareNames[host] = family;
       return InstanceProbe(
         type: BackendType.mastodon,
-        softwareVersion: data['version'] as String?,
+        softwareVersion: version,
       );
     }
   } on DioException catch (e) {

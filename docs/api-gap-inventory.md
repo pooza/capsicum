@@ -86,7 +86,7 @@ grep -rhoE "\['[a-zA-Z_][a-zA-Z0-9_]*'\]" packages/capsicum_backends/lib/src/mis
 
 - `post_actions.dart` の `unrepeatPost(isOwnRenote ? outerPost : targetPost)` は、`isOwnRenote == false` の枝で **元投稿**を渡す。Misskey の `unrepeatPost` は `client.deleteNote(post.id)` なので、⚠⚠ **その枝に入ると元投稿そのものを削除しにいく**
 - 到達しないのは `canUnrepeat = isOwnRenote || targetPost.reblogged` で、**Misskey の `toCapsicum` が `reblogged` を一度も立てない**から（既定 `false` のまま）
-- 🔴 **Misskey 側で `reblogged` を埋める変更を入れた瞬間に、この枝が生きて元投稿の削除が起きる。**✅ **2026-12-01 に守りを置いた**（[#1430](https://github.com/pooza/capsicum/issues/1430)）: Misskey の `unrepeatPost` はリノートのノート以外を断り（元の投稿を渡されても削除を呼ばない）、`toCapsicum` が `reblogged` を立てないことは `misskey_unrepeat_guard_test.dart` が固定する
+- 🔴 **Misskey 側で `reblogged` を埋める変更を入れた瞬間に、この枝が生きて元投稿の削除が起きる。**✅ **2026-12-01 に守りを置いた**（[#1430](https://github.com/pooza/capsicum/issues/1430)）: Misskey の `unrepeatPost` はリノートのノート以外を断り（元の投稿を渡されても削除を呼ばない）、`toCapsicum` が `reblogged` を立てないことは `misskey_unrepeat_test.dart` が固定する
 
 ## 4. 分類 B — 2.0 以降のマイルストーンに載せるもの
 

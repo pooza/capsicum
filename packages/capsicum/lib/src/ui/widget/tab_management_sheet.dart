@@ -400,7 +400,7 @@ class _TabManagementSheetState extends ConsumerState<TabManagementSheet> {
                     padding: const EdgeInsets.symmetric(horizontal: 16),
                     child: TextButton.icon(
                       icon: const Icon(Icons.edit_note, size: 18),
-                      label: Text('${listLabelFrom(adapter)}管理'),
+                      label: Text('${listLabelFrom(adapter)}を管理'),
                       onPressed: () {
                         Navigator.pop(context);
                         context.push('/lists/manage');

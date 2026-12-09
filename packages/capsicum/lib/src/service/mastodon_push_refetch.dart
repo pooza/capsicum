@@ -1,15 +1,13 @@
-import 'dart:io';
-
 import 'package:capsicum_backends/capsicum_backends.dart'
     show mastodonMutedAlertTypes;
 import 'package:capsicum_core/capsicum_core.dart' show PushAlertCategory;
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:shared_preferences_foundation/shared_preferences_foundation.dart';
 
 import '../ui/widget/content_parser.dart' show stripHtml;
 import 'account_storage.dart';
+import 'app_group_preferences.dart';
 import 'notification_label_cache.dart';
 import 'push_failure_recorder.dart';
 import 'push_message_dispatcher.dart' show DecryptedPushContent;
@@ -243,16 +241,24 @@ class MastodonPushRefetch {
   /// #1428）。古い形の `SharedPreferences` は isolate ごとに中身を写して持つので、
   /// バックグラウンドの isolate が書いた控えを、前面の isolate が読めない
   /// （逆も）。[PushFailureRecorder] / [NotificationLabelCache] と同じ置き場。
-  static SharedPreferencesAsync _prefs() => SharedPreferencesAsync(
-    options: Platform.isIOS || Platform.isMacOS
-        ? SharedPreferencesAsyncFoundationOptions(
-            suiteName: NotificationLabelCache.appGroupId,
-          )
-        : const SharedPreferencesOptions(),
-  );
+  static SharedPreferencesAsync _prefs() => appGroupPreferences();
+
+  /// [noteShown] の読む・足す・書くを 1 本ずつ通す（#1438）。
+  static Future<void> _noteShownChain = Future.value();
 
   /// 通知を出した（または引き直しで使った）ことを控える。
-  static Future<void> noteShown(String id, String account) async {
+  ///
+  /// ⚠ 読む・足す・書くの間に別の [noteShown] が割り込むと、先に書いた側の id が
+  /// 後から書いた側に上書きされて落ちる。**同じ isolate の中は直列に通す。**
+  /// ⚠ 背景の isolate と前面の isolate がぶつかる分は防げない（共有のロックが無い）。
+  /// 落ちても、その通知が二重に出ることがあるだけ（出ないよりよい）。
+  static Future<void> noteShown(String id, String account) {
+    final next = _noteShownChain.then((_) => _noteShown(id, account));
+    _noteShownChain = next;
+    return next;
+  }
+
+  static Future<void> _noteShown(String id, String account) async {
     try {
       final prefs = _prefs();
       final key = '$_shownIdsPrefix$account';

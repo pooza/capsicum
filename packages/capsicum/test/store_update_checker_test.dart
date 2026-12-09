@@ -100,9 +100,204 @@ void main() {
     });
   });
 
-  test('iOS / macOS では確かめない（#1417）', () async {
-    StoreUpdateChecker.platformOverride = TargetPlatform.iOS;
-    expect(StoreUpdateChecker.isSupported, isFalse);
-    expect(await StoreUpdateChecker.check(), isNull);
+  group('#1417 iOS / macOS（iTunes の lookup）', () {
+    final now = DateTime.utc(2026, 12, 7, 12);
+    Map<String, dynamic> lookup({
+      String version = '2.17.0',
+      String? released = '2026-12-05T18:39:49Z',
+      String minimumOs = '15.0',
+    }) => {
+      'version': version,
+      'currentVersionReleaseDate': ?released,
+      'minimumOsVersion': minimumOs,
+    };
+    bool available(
+      Map<String, dynamic> l, {
+      String current = '2.16.0',
+      String os = 'Version 18.1 (Build 22B83)',
+    }) => StoreUpdateChecker.appleUpdateAvailable(
+      l,
+      currentVersion: current,
+      osVersion: os,
+      now: now,
+    );
+
+    test('ストアの版が新しく、公開から 24 時間経っていれば出す', () {
+      expect(available(lookup()), isTrue);
+    });
+
+    test('同じ版・古い版では出さない（TestFlight の新しい版を含む）', () {
+      expect(available(lookup(), current: '2.17.0'), isFalse);
+      expect(available(lookup(), current: '2.18.0'), isFalse);
+    });
+
+    test('⚠ 公開から 24 時間経つまでは出さない（lookup のずれ）', () {
+      expect(available(lookup(released: '2026-12-06T13:00:00Z')), isFalse);
+      expect(available(lookup(released: '2026-12-06T12:00:00Z')), isTrue);
+    });
+
+    test('公開日時が読めなければ出さない', () {
+      expect(available(lookup(released: null)), isFalse);
+      expect(available(lookup(released: 'yesterday')), isFalse);
+    });
+
+    test('⚠ 端末の OS が最低版に届かなければ出さない（開いても更新できない）', () {
+      expect(available(lookup(minimumOs: '19.0')), isFalse);
+      expect(available(lookup(minimumOs: '18.1')), isTrue);
+      // macOS の形。
+      expect(
+        available(lookup(minimumOs: '12.0'), os: 'Version 15.1 (Build 24B83)'),
+        isTrue,
+      );
+      // OS の版が読めなければ、この条件では止めない。
+      expect(available(lookup(minimumOs: '19.0'), os: 'unknown'), isTrue);
+    });
+
+    group('check()', () {
+      final asked = <bool>[];
+      final originalRelease = StoreUpdateChecker.isReleaseBuild;
+      final originalLookup = StoreUpdateChecker.appleLookup;
+      final originalVersion = StoreUpdateChecker.currentVersion;
+      final originalOs = StoreUpdateChecker.osVersion;
+      setUp(() {
+        asked.clear();
+        StoreUpdateChecker.isReleaseBuild = () => true;
+        StoreUpdateChecker.currentVersion = () async => '2.16.0';
+        StoreUpdateChecker.osVersion = () => 'Version 18.1 (Build 22B83)';
+        StoreUpdateChecker.appleLookup = ({required bool mac}) async {
+          asked.add(mac);
+          return lookup(released: '2026-11-01T00:00:00Z');
+        };
+      });
+      tearDown(() {
+        StoreUpdateChecker.isReleaseBuild = originalRelease;
+        StoreUpdateChecker.appleLookup = originalLookup;
+        StoreUpdateChecker.currentVersion = originalVersion;
+        StoreUpdateChecker.osVersion = originalOs;
+      });
+
+      test(
+        'iOS は App Store、macOS は Mac App Store（desktopSoftware）を引く',
+        () async {
+          StoreUpdateChecker.platformOverride = TargetPlatform.iOS;
+          expect(StoreUpdateChecker.isSupported, isTrue);
+          expect(StoreUpdateChecker.storeName, 'App Store');
+          expect(
+            await StoreUpdateChecker.check(),
+            StoreUpdateChecker.iosNotice,
+          );
+          StoreUpdateChecker.platformOverride = TargetPlatform.macOS;
+          expect(StoreUpdateChecker.storeName, 'Mac App Store');
+          expect(
+            await StoreUpdateChecker.check(),
+            StoreUpdateChecker.macNotice,
+          );
+          expect(asked, [false, true]);
+          expect(StoreUpdateChecker.macNotice.url.scheme, 'macappstore');
+        },
+      );
+
+      test('⚠ debug ビルドでは聞かない', () async {
+        StoreUpdateChecker.platformOverride = TargetPlatform.iOS;
+        StoreUpdateChecker.isReleaseBuild = () => false;
+        expect(await StoreUpdateChecker.check(), isNull);
+        expect(asked, isEmpty);
+      });
+
+      test('引けない・落ちるときは黙って出さない', () async {
+        StoreUpdateChecker.platformOverride = TargetPlatform.iOS;
+        StoreUpdateChecker.appleLookup = ({required bool mac}) async => null;
+        expect(await StoreUpdateChecker.check(), isNull);
+        StoreUpdateChecker.appleLookup = ({required bool mac}) async =>
+            throw Exception('offline');
+        expect(await StoreUpdateChecker.check(), isNull);
+      });
+    });
+  });
+
+  group('#1438 失敗の計装（Windows の release ビルドだけ）', () {
+    final sent = <(String, int)>[];
+    final originalRelease = StoreUpdateChecker.isReleaseBuild;
+    final originalSend = StoreUpdateChecker.sendWarning;
+
+    setUp(() {
+      sent.clear();
+      StoreUpdateChecker.isReleaseBuild = () => true;
+      StoreUpdateChecker.sendWarning = (stage, hresult) =>
+          sent.add((stage, hresult));
+    });
+    tearDown(() {
+      StoreUpdateChecker.isReleaseBuild = originalRelease;
+      StoreUpdateChecker.sendWarning = originalSend;
+    });
+
+    test('Windows の exception は hresult を添えて送る', () async {
+      StoreUpdateChecker.platformOverride = TargetPlatform.windows;
+      answer(
+        windows,
+        (_) async => {
+          'available': false,
+          'stage': 'exception',
+          'hresult': -2143330041,
+        },
+      );
+      expect(await StoreUpdateChecker.check(), isNull);
+      expect(sent, [('exception', -2143330041)]);
+    });
+
+    test('Windows の timeout も送る', () async {
+      StoreUpdateChecker.platformOverride = TargetPlatform.windows;
+      answer(
+        windows,
+        (_) async => {'available': false, 'stage': 'timeout', 'hresult': 0},
+      );
+      await StoreUpdateChecker.check();
+      expect(sent, [('timeout', 0)]);
+    });
+
+    test('⚠ no_context と成功は送らない', () async {
+      StoreUpdateChecker.platformOverride = TargetPlatform.windows;
+      answer(
+        windows,
+        (_) async => {'available': false, 'stage': 'no_context', 'hresult': 0},
+      );
+      await StoreUpdateChecker.check();
+      answer(
+        windows,
+        (_) async => {'available': true, 'stage': 'ok', 'hresult': 0},
+      );
+      await StoreUpdateChecker.check();
+      expect(sent, isEmpty);
+    });
+
+    test('⚠ debug ビルドでは送らない', () async {
+      StoreUpdateChecker.isReleaseBuild = () => false;
+      StoreUpdateChecker.platformOverride = TargetPlatform.windows;
+      answer(
+        windows,
+        (_) async => {'available': false, 'stage': 'exception', 'hresult': 5},
+      );
+      await StoreUpdateChecker.check();
+      expect(sent, isEmpty);
+    });
+
+    test('⚠ Android の失敗は送らない（Play の無い端末で定常的に起きる）', () async {
+      StoreUpdateChecker.platformOverride = TargetPlatform.android;
+      answer(
+        android,
+        (_) async => {
+          'available': false,
+          'stage': 'failure',
+          'error': 'InstallException',
+        },
+      );
+      await StoreUpdateChecker.check();
+      answer(
+        android,
+        (_) async => {'available': false, 'stage': 'exception', 'error': 'X'},
+      );
+      await StoreUpdateChecker.check();
+      expect(sent, isEmpty);
+    });
   });
 }

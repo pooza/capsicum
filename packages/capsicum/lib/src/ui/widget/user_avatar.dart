@@ -8,6 +8,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../provider/account_manager_provider.dart';
 import '../../provider/preferences_provider.dart';
+import 'animated_image_gate.dart';
 
 /// 形状の設定が「自動」のとき、アイコンを丸にするか。
 ///
@@ -63,13 +64,16 @@ class UserAvatar extends ConsumerWidget {
     // - auto: [isCircleAvatarByDefault] に従う（#371 / #1437）。猫耳・アイコン
     //   デコの座標計算は丸前提のため、squircle を選ぶと位置ずれが起きる仕様。
     final shape = ref.watch(avatarShapeProvider);
-    final account = ref.watch(currentAccountProvider);
+    // ⚠ 形が決まるのはアダプタとホストだけなので、そこだけ watch する（#1438）。
+    // `Account` を丸ごと watch すると、`copyWithUser` などで差し替わるたびに
+    // 見えているアバターが全部作り直される。
+    final (adapter, host) = ref.watch(
+      currentAccountProvider.select((a) => (a?.adapter, a?.key.host)),
+    );
     final circleByDefault = isCircleAvatarByDefault(
       isCat: user.isCat,
-      adapter: account?.adapter,
-      softwareName: account == null
-          ? null
-          : knownSoftwareName(account.key.host),
+      adapter: adapter,
+      softwareName: host == null ? null : knownSoftwareName(host),
     );
     final effectiveBorderRadius = switch (shape) {
       AvatarShape.circle => size / 2,
@@ -91,22 +95,26 @@ class UserAvatar extends ConsumerWidget {
           : _fallback(context),
     );
 
+    // 動くアイコン・アイコンデコを、設定と電源の状態に合わせて止める (#1427)。
+    // アイコンの中に ticker を持つ部品は無いので、まとめて包む。
     if (decorations.isEmpty && !showCatEars) {
-      return avatar;
+      return AnimatedImageGate(child: avatar);
     }
 
-    return SizedBox(
-      width: totalSize,
-      height: totalSize,
-      child: Stack(
-        clipBehavior: Clip.none,
-        children: [
-          // 猫耳はアバターの後ろに描画（耳の付け根がアバターで隠れる）
-          if (showCatEars) _CatEarWidget(avatarSize: size, padding: padding),
-          Positioned(left: padding, top: padding, child: avatar),
-          for (final decoration in decorations)
-            _buildDecoration(decoration, size, padding),
-        ],
+    return AnimatedImageGate(
+      child: SizedBox(
+        width: totalSize,
+        height: totalSize,
+        child: Stack(
+          clipBehavior: Clip.none,
+          children: [
+            // 猫耳はアバターの後ろに描画（耳の付け根がアバターで隠れる）
+            if (showCatEars) _CatEarWidget(avatarSize: size, padding: padding),
+            Positioned(left: padding, top: padding, child: avatar),
+            for (final decoration in decorations)
+              _buildDecoration(decoration, size, padding),
+          ],
+        ),
       ),
     );
   }

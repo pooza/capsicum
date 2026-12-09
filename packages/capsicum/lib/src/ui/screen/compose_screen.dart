@@ -565,7 +565,14 @@ class _ComposeScreenState extends ConsumerState<ComposeScreen>
   void _applyAccountDefaults() {
     final user = ref.read(currentAccountProvider)?.user;
     if (user == null) return;
-    if (user.defaultScope != null) _scope = user.defaultScope!;
+    // ⚠ 簡易投稿バーと同じ関数で読む (#1457)。
+    final defaults = accountDefaultScope(
+      user,
+      ref.read(currentAdapterProvider),
+      fallback: _scope,
+    );
+    _scope = defaults.scope;
+    _localOnly = defaults.localOnly;
     // ⚠ **知らない値は無視する。**上流が増やした policy を素通しで入れると、
     // メニューに無い値が選択済みとして残る（再編集の引き継ぎと同じ守り）。
     final quotePolicy = user.defaultQuotePolicy;
@@ -583,6 +590,19 @@ class _ComposeScreenState extends ConsumerState<ComposeScreen>
     // 「入力を空にする…」で戻す先 (#1368)。
     _defaultSensitive = user.defaultSensitive;
     _defaultSpoilerField = user.defaultSpoilerField == true;
+  }
+
+  /// 返信・引用で、元の投稿の「ローカルのみ」を引き継ぐ (#1440)。
+  ///
+  /// ⚠⚠ **公開範囲だけ引き継いで、これを落とすと連合に出る。**Akkoma の
+  /// ローカルのみの投稿への返信が `public` で出ていた（#1440 の 1）。Misskey は
+  /// サーバーが返信・引用を強制的にローカルのみにする（`NoteCreateService`）が、
+  /// Akkoma はしない。⚠ 送れないサーバーでは引き継がない（送ると 422）。
+  void _inheritLocalOnly(Post original) {
+    if (!original.localOnly) return;
+    final adapter = ref.read(currentAdapterProvider);
+    if (!localOnlyAllowedWith(adapter, _scope)) return;
+    _localOnly = true;
   }
 
   /// [_applyAccountDefaults] で当てた既定 (#1368)。当てない開き方では null / false。
@@ -1022,6 +1042,8 @@ class _ComposeScreenState extends ConsumerState<ComposeScreen>
         offset: _controller.text.length,
       );
       _scope = restoreDraft.scope;
+      // ⚠⚠ 連合なしも戻す (#1440)。落とすと連合ありで出る。
+      _localOnly = restoreDraft.localOnly;
       if (restoreDraft.spoilerText != null &&
           restoreDraft.spoilerText!.isNotEmpty) {
         _cwEnabled = true;
@@ -1116,6 +1138,7 @@ class _ComposeScreenState extends ConsumerState<ComposeScreen>
       }
     } else if (replyTo != null) {
       _scope = replyTo.scope;
+      _inheritLocalOnly(replyTo);
       _initReplyMentions(replyTo);
       // 元投稿に CW があればリプライにも引き継ぐ (#768、Mastodon WebUI 同様)。
       // ユーザーはそのまま送信しても、CW 欄を編集・クリアしてもよい。
@@ -1125,6 +1148,7 @@ class _ComposeScreenState extends ConsumerState<ComposeScreen>
       }
     } else if (widget.quoteTo != null) {
       _scope = widget.quoteTo!.scope;
+      _inheritLocalOnly(widget.quoteTo!);
     } else if (widget.sharedText != null) {
       _initSharedNowPlaying(widget.sharedText!);
       _applyAccountDefaults();
@@ -2061,7 +2085,20 @@ class _ComposeScreenState extends ConsumerState<ComposeScreen>
         _sensitiveExplicit = true;
         _chosen.add(ComposeDraftStore.chosenSensitive);
       }
-      _localOnly = saved.localOnly;
+      // ⚠⚠ **ローカルのみも、選んだものだけ戻す**（PR #1460 の Codex P2）。
+      // 触っていない `false` を戻すと、既定を「ローカルのみ」にしていても
+      // 公開で送られる。戻した公開範囲と組み合わせられなければ外す。
+      final localOnlyChosen = saved.isChosen(ComposeDraftStore.chosenLocalOnly);
+      _localOnly = localOnlyToRestore(
+        chosen: localOnlyChosen,
+        saved: saved.localOnly,
+        current: _localOnly,
+        allowedWithScope: localOnlyAllowedWith(
+          ref.read(currentAdapterProvider),
+          _scope,
+        ),
+      );
+      if (localOnlyChosen) _chosen.add(ComposeDraftStore.chosenLocalOnly);
       // 指名の宛先も戻す (#1264)。名前とアイコンは下で取りにいく。
       for (final id in restoredRecipientIds) {
         _recipients[id] = null;
@@ -4117,7 +4154,17 @@ class _ComposeScreenState extends ConsumerState<ComposeScreen>
     _chosen.add(ComposeDraftStore.chosenSensitive);
   });
 
-  void _toggleLocalOnly() => setState(() => _localOnly = !_localOnly);
+  /// ⚠ Akkoma の「ローカルのみ」は公開とだけ組み合わさる (#1440)。入れるときに
+  /// 公開範囲を公開へ寄せる（画面に見える形で・黙って送り分けない）。
+  void _toggleLocalOnly() => setState(() {
+    _localOnly = !_localOnly;
+    _chosen.add(ComposeDraftStore.chosenLocalOnly);
+    final adapter = ref.read(currentAdapterProvider);
+    if (_localOnly && !localOnlyAllowedWith(adapter, _scope)) {
+      _scope = PostScope.public;
+      _chosen.add(ComposeDraftStore.chosenScope);
+    }
+  });
 
   /// 公開範囲を選ぶメニュー項目のコールバック。**ビルドのたびに作り直さない**よう
   /// フィールドで一度だけ組む（上の値等価の話と同じ理由）(#835)。
@@ -4125,6 +4172,14 @@ class _ComposeScreenState extends ConsumerState<ComposeScreen>
     for (final scope in PostScope.values)
       scope: () => setState(() {
         _scope = scope;
+        // ⚠ 組み合わせられない範囲を選んだら「ローカルのみ」を外す (#1440・Akkoma)。
+        // ⚠ Misskey はどの範囲とも組み合わさるので外れない。
+        if (_localOnly &&
+            !localOnlyAllowedWith(ref.read(currentAdapterProvider), scope)) {
+          _localOnly = false;
+          // 範囲を選んだ結果として外れた ＝ これも選んだ値として残す。
+          _chosen.add(ComposeDraftStore.chosenLocalOnly);
+        }
         // ⚠⚠ **ここだけが「利用者が選んだ」(#1195)。**`_scope` はフォームを
         // 開いた時点でアカウントの既定が入っているので、**値が入っていること
         // は選択を意味しない**。印を付けないと、触っていない既定が下書きに
@@ -4916,7 +4971,7 @@ class _ComposeScreenState extends ConsumerState<ComposeScreen>
           checked: _pollEnabled,
           onSelected: busy ? null : _togglePoll,
         ),
-      if (adapter is ReactionSupport)
+      if (canPostLocalOnly(adapter))
         MenuActionEntry(
           label: 'ローカルのみ',
           checked: _localOnly,
@@ -5244,7 +5299,8 @@ class _ComposeScreenState extends ConsumerState<ComposeScreen>
         ),
       // ⚠ 間隔は `Wrap` の `spacing` が持つ (#1167)。以前は項目ごとに
       // `Padding(left: 8)` を足していたが、畳まれない行にしたので二重になる。
-      if (adapter is ReactionSupport)
+      // ⚠ 判定は [canPostLocalOnly]（#1440・Akkoma にも出す・本家 Mastodon には出さない）。
+      if (canPostLocalOnly(adapter))
         if (compact)
           // ⚠ 狭い幅ではアイコンの切り替えにする（2026-09-28 pooza）。⚠⚠ **効いて
           // いるかは色と絵の両方で出す** —— 色だけだとテーマやコントラストの設定で

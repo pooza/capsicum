@@ -178,18 +178,28 @@ mixin HoverUsersOverlay<T extends ConsumerStatefulWidget> on ConsumerState<T> {
     if (left < margin) left = margin;
     // チップの上に出す。上端に余裕がなければ下に出す。
     final showAbove = chipOffset.dy > 160;
+    // ⚠ Overlay はカラムの `ProviderScope` の外に積まれるので、何もしないと
+    // アイコンの形が**カラムではなく現在のアカウント**で決まる（現在が Akkoma だと
+    // Mastodon のカラムでも角丸・#1438）。シート / ダイアログと同じく、開く側の
+    // `InheritedTheme`（`ProviderScopeCarrier` を含む）を持ち込む。
+    final themes = InheritedTheme.capture(
+      from: context,
+      to: Overlay.of(context).context,
+    );
     return Positioned(
       left: left,
       top: showAbove ? null : chipOffset.dy + chipSize.height + 4,
       bottom: showAbove ? overlaySize.height - chipOffset.dy + 4 : null,
       width: overlayWidth,
       child: IgnorePointer(
-        child: _HoverUsersTooltip(
-          failed: _failed,
-          users: _users ?? const [],
-          totalCount: hoverTotalCount,
-          maxAvatars: hoverMaxAvatars,
-          fallbackHost: hoverFallbackHost,
+        child: themes.wrap(
+          _HoverUsersTooltip(
+            failed: _failed,
+            users: _users ?? const [],
+            totalCount: hoverTotalCount,
+            maxAvatars: hoverMaxAvatars,
+            fallbackHost: hoverFallbackHost,
+          ),
         ),
       ),
     );

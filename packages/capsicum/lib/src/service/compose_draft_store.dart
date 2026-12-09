@@ -214,6 +214,10 @@ class ComposeDraftStore {
   static const chosenQuotePolicy = 'quote_policy';
   static const chosenSensitive = 'sensitive';
 
+  /// 「ローカルのみ」を自分で切り替えたか（v2.17 の PR #1460 の Codex P2）。
+  /// ⚠ 印が無いと、下書きを戻したときにいまの既定を使う（`localOnlyToRestore`）。
+  static const chosenLocalOnly = 'local_only';
+
   /// スロットの世代印 (#969)。[clear] のたびに +1 する。各インスタンスは
   /// [restore] / [save] で見た世代を [_syncedGeneration] に覚え、[save] 時に
   /// 現世代とズレていたら（＝別画面が [clear] したあと）書き戻さない。

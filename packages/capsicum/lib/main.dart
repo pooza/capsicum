@@ -24,6 +24,7 @@ import 'src/platform/paths.dart';
 import 'src/platform/platform_info.dart';
 import 'src/provider/account_manager_provider.dart';
 import 'src/provider/deck_provider.dart';
+import 'src/provider/image_animation_provider.dart';
 import 'src/provider/preferences_provider.dart';
 import 'src/provider/server_config_provider.dart';
 import 'src/provider/timeline_provider.dart';
@@ -49,6 +50,7 @@ import 'src/service/wns_service.dart';
 import 'src/ui/screen/share_account_screen.dart';
 import 'src/ui/util/deck_notification_fallback.dart';
 import 'src/ui/widget/activation_click_guard.dart';
+import 'src/ui/widget/animated_image_gate.dart';
 import 'src/util/action_labels.dart';
 import 'src/util/exception_scrub.dart';
 import 'src/util/notification_route_wait.dart';
@@ -1625,7 +1627,11 @@ class _CapsicumAppState extends ConsumerState<CapsicumApp>
             data: MediaQuery.of(
               context,
             ).copyWith(textScaler: TextScaler.linear(fontScale)),
-            child: child!,
+            // 動く画像を動かすか (#1427)。`AnimatedImageGate` が読む。
+            child: ImageAnimationScope(
+              animate: ref.watch(imagesAnimateProvider),
+              child: child!,
+            ),
           ),
         );
       },

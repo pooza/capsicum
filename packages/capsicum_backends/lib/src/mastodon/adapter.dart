@@ -7,6 +7,8 @@ import 'package:fediverse_objects/fediverse_objects.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
 
 import '../privacy_settings_mapping.dart';
+import '../probing.dart' show isAkkomaFamily, knownSoftwareName;
+import 'akkoma_filters.dart';
 import 'client.dart';
 import 'extensions.dart';
 import 'filters.dart';
@@ -124,6 +126,8 @@ class MastodonAdapter extends DecentralizedBackendAdapter
         QuoteSupport,
         // サーバー側の投稿の既定 (#1210)。Misskey には今回は作らない。
         PostingDefaultsSupport,
+        // ローカルのみ (#1440)。⚠ Akkoma 系のときだけ効く（[supportsLocalOnlyPosts]）。
+        LocalOnlyPostSupport,
         AnnouncementSupport,
         AnnouncementReactionSupport,
         FollowSupport,
@@ -304,11 +308,70 @@ class MastodonAdapter extends DecentralizedBackendAdapter
     }
   }
 
+  /// Akkoma のフィルター (#1444)。投稿を変換するとき本文と照らす。
+  ///
+  /// ⚠ Akkoma はサーバーが当てない（`filtered` を返さない）。本家 Mastodon は v2 の
+  /// `filtered` で届くので空のまま。⚠ adapter ごとに持つ（同じサーバーの別の
+  /// アカウントのフィルターを混ぜない）。
+  List<AkkomaV1Filter> _clientFilters = const [];
+
+  /// このセッションでフィルターを読めたか (#1444)。
+  bool _clientFiltersLoaded = false;
+
+  /// フィルターの読み込みの最後の失敗（成功したら null）。⚠ backends からは Sentry を
+  /// 呼べないので、復元する側が拾って記録する（v2.17 のリリース前レビュー）。
+  Object? _clientFiltersError;
+  Object? get clientFiltersError => _clientFiltersError;
+
+  /// 自分の既定の公開範囲として `local` を受け取ったか（v2.17 のリリース前レビュー）。
+  ///
+  /// ⚠ `local` を返すのは Akkoma 系だけなので、NodeInfo の判別に失敗した起動でも
+  /// Akkoma 系と読める。⚠ これが無いと、判別に失敗した回は既定の「ローカルのみ」が
+  /// 落ちて**連合に出る**（投稿の既定の画面で保存すると、サーバーの既定まで公開に
+  /// 書き換わる）。
+  bool _sawLocalVisibility = false;
+
+  /// Akkoma 系か。⚠ 判定は [knownSoftwareName]（メモリ上・起動ごとに probe）と
+  /// [_sawLocalVisibility]。読めていなければ Mastodon として扱う。
+  bool get _isAkkoma =>
+      isAkkomaFamily(knownSoftwareName(host)) || _sawLocalVisibility;
+
+  /// Akkoma のフィルターを読み直す (#1444)。⚠ 失敗しても投稿の表示は止めない
+  /// （フィルターが効かないだけ・それまでと同じ）。
+  Future<void> _loadClientFilters() async {
+    if (!_isAkkoma) return;
+    try {
+      final raw = await client.getV1Filters();
+      _clientFilters = [for (final json in raw) ?parseAkkomaV1Filter(json)];
+      _clientFiltersLoaded = true;
+      _clientFiltersError = null;
+    } catch (e) {
+      // 読めなければ前の値のまま。
+      _clientFiltersError = e;
+    }
+  }
+
+  /// まだ読めていなければ、フィルターを読む (#1444)。
+  ///
+  /// ⚠⚠ **起動時の復元は、サーバーの判別（probe）が済んでから呼ぶこと**
+  /// （v2.17 のリリース前レビュー 🔴）。復元は [getMyself] と probe を並列に
+  /// 走らせるので、[getMyself] の中の読み込みは、たいてい判別より先に来て
+  /// Akkoma と分からずに抜ける。ログインのときは先に probe するので起きない。
+  Future<void> ensureClientFilters() async {
+    if (_clientFiltersLoaded) return;
+    await _loadClientFilters();
+  }
+
   @override
   Future<User> getMyself() async {
     final account = await client.verifyCredentials();
     _learnAdminRoles(account);
-    return account.toCapsicum(host, adminRoleIds: _adminRoleIds);
+    final user = account.toCapsicum(host, adminRoleIds: _adminRoleIds);
+    if (user.defaultLocalOnly) _sawLocalVisibility = true;
+    // ⚠ セッションの開始（と自分の取り直し）で読む。タイムラインより先に呼ばれる。
+    // ⚠ 起動時の復元では判別が間に合わないことがある → [ensureClientFilters]。
+    await _loadClientFilters();
+    return user;
   }
 
   @override
@@ -339,7 +402,11 @@ class MastodonAdapter extends DecentralizedBackendAdapter
     );
     return _safeConvert(
       statuses,
-      (s) => s.toCapsicum(host, adminRoleIds: _adminRoleIds),
+      (s) => s.toCapsicum(
+        host,
+        adminRoleIds: _adminRoleIds,
+        clientFilters: _clientFilters,
+      ),
       (s) => s.id,
     ).results;
   }
@@ -370,7 +437,12 @@ class MastodonAdapter extends DecentralizedBackendAdapter
     final statuses = await client.getAccountStatuses(id, pinned: true);
     return _safeConvert(
       statuses,
-      (s) => s.toCapsicum(host, pinned: true),
+      (s) => s.toCapsicum(
+        host,
+        pinned: true,
+        adminRoleIds: _adminRoleIds,
+        clientFilters: _clientFilters,
+      ),
       (s) => s.id,
     ).results;
   }
@@ -380,7 +452,11 @@ class MastodonAdapter extends DecentralizedBackendAdapter
   @override
   Post? parseRepostedPost(Map<String, dynamic> json) {
     try {
-      return MastodonStatus.fromJson(json).toCapsicum(host);
+      return MastodonStatus.fromJson(json).toCapsicum(
+        host,
+        adminRoleIds: _adminRoleIds,
+        clientFilters: _clientFilters,
+      );
     } catch (_) {
       // 版差で形が違っても、サーバー側では再投稿は成功している。素通しして
       // streaming / リフレッシュに委ねる。
@@ -393,7 +469,10 @@ class MastodonAdapter extends DecentralizedBackendAdapter
     if (draft.scheduledAt != null) {
       await client.scheduleStatus(
         status: draft.content ?? '',
-        visibility: mastodonVisibilityFromScope(draft.scope),
+        visibility: mastodonVisibilityToSend(
+          draft.scope,
+          localOnly: draft.localOnly && supportsLocalOnlyPosts,
+        ),
         scheduledAt: draft.scheduledAt!.toUtc().toIso8601String(),
         inReplyToId: draft.inReplyToId,
         quoteId: draft.quoteId,
@@ -413,7 +492,10 @@ class MastodonAdapter extends DecentralizedBackendAdapter
     try {
       final status = await client.postStatus(
         status: draft.content ?? '',
-        visibility: mastodonVisibilityFromScope(draft.scope),
+        visibility: mastodonVisibilityToSend(
+          draft.scope,
+          localOnly: draft.localOnly && supportsLocalOnlyPosts,
+        ),
         inReplyToId: draft.inReplyToId,
         quoteId: draft.quoteId,
         spoilerText: draft.spoilerText,
@@ -431,7 +513,11 @@ class MastodonAdapter extends DecentralizedBackendAdapter
         quoteApprovalPolicy: draft.quoteApprovalPolicy,
         extraHeaders: draft.skipMulukhiya ? {'X-Mulukhiya': 'capsicum'} : null,
       );
-      return status.toCapsicum(host, adminRoleIds: _adminRoleIds);
+      return status.toCapsicum(
+        host,
+        adminRoleIds: _adminRoleIds,
+        clientFilters: _clientFilters,
+      );
     } on DioException {
       rethrow;
     } catch (_) {
@@ -529,7 +615,11 @@ class MastodonAdapter extends DecentralizedBackendAdapter
       }
       final converted = _safeConvert(
         result.statuses,
-        (s) => s.toCapsicum(host, adminRoleIds: _adminRoleIds),
+        (s) => s.toCapsicum(
+          host,
+          adminRoleIds: _adminRoleIds,
+          clientFilters: _clientFilters,
+        ),
         (s) => s.id,
       );
       return TimelineResponse(
@@ -568,7 +658,11 @@ class MastodonAdapter extends DecentralizedBackendAdapter
     };
     final converted = _safeConvert(
       statuses,
-      (s) => s.toCapsicum(host, adminRoleIds: _adminRoleIds),
+      (s) => s.toCapsicum(
+        host,
+        adminRoleIds: _adminRoleIds,
+        clientFilters: _clientFilters,
+      ),
       (s) => s.id,
       toRaw: (s) => s.toJson(),
     );
@@ -587,9 +681,11 @@ class MastodonAdapter extends DecentralizedBackendAdapter
     // 結果で置き換わるため、1 件でも読めれば得になる (#890)。
     return _safeConvert(
       raw,
-      (json) => MastodonStatus.fromJson(
-        json,
-      ).toCapsicum(host, adminRoleIds: _adminRoleIds),
+      (json) => MastodonStatus.fromJson(json).toCapsicum(
+        host,
+        adminRoleIds: _adminRoleIds,
+        clientFilters: _clientFilters,
+      ),
       (json) => '${json['id']}',
     ).results;
   }
@@ -597,7 +693,11 @@ class MastodonAdapter extends DecentralizedBackendAdapter
   @override
   Future<Post> getPostById(String id) async {
     final status = await client.getStatus(id);
-    return status.toCapsicum(host, adminRoleIds: _adminRoleIds);
+    return status.toCapsicum(
+      host,
+      adminRoleIds: _adminRoleIds,
+      clientFilters: _clientFilters,
+    );
   }
 
   @override
@@ -606,11 +706,23 @@ class MastodonAdapter extends DecentralizedBackendAdapter
     final target = await client.getStatus(postId);
     return [
       ...ctx.ancestors.map(
-        (s) => s.toCapsicum(host, adminRoleIds: _adminRoleIds),
+        (s) => s.toCapsicum(
+          host,
+          adminRoleIds: _adminRoleIds,
+          clientFilters: _clientFilters,
+        ),
       ),
-      target.toCapsicum(host),
+      target.toCapsicum(
+        host,
+        adminRoleIds: _adminRoleIds,
+        clientFilters: _clientFilters,
+      ),
       ...ctx.descendants.map(
-        (s) => s.toCapsicum(host, adminRoleIds: _adminRoleIds),
+        (s) => s.toCapsicum(
+          host,
+          adminRoleIds: _adminRoleIds,
+          clientFilters: _clientFilters,
+        ),
       ),
     ];
   }
@@ -625,7 +737,11 @@ class MastodonAdapter extends DecentralizedBackendAdapter
                 .key
           : null,
     );
-    final post = status.toCapsicum(host, adminRoleIds: _adminRoleIds);
+    final post = status.toCapsicum(
+      host,
+      adminRoleIds: _adminRoleIds,
+      clientFilters: _clientFilters,
+    );
     return post.reblog ?? post;
   }
 
@@ -958,13 +1074,21 @@ class MastodonAdapter extends DecentralizedBackendAdapter
   @override
   Future<Post> favoritePost(String id) async {
     final status = await client.favouriteStatus(id);
-    return status.toCapsicum(host, adminRoleIds: _adminRoleIds);
+    return status.toCapsicum(
+      host,
+      adminRoleIds: _adminRoleIds,
+      clientFilters: _clientFilters,
+    );
   }
 
   @override
   Future<Post> unfavoritePost(String id) async {
     final status = await client.unfavouriteStatus(id);
-    return status.toCapsicum(host, adminRoleIds: _adminRoleIds);
+    return status.toCapsicum(
+      host,
+      adminRoleIds: _adminRoleIds,
+      clientFilters: _clientFilters,
+    );
   }
 
   @override
@@ -978,7 +1102,11 @@ class MastodonAdapter extends DecentralizedBackendAdapter
     return (
       posts: _safeConvert(
         result.statuses,
-        (s) => s.toCapsicum(host, adminRoleIds: _adminRoleIds),
+        (s) => s.toCapsicum(
+          host,
+          adminRoleIds: _adminRoleIds,
+          clientFilters: _clientFilters,
+        ),
         (s) => s.id,
       ).results,
       nextCursor: result.nextMaxId,
@@ -991,7 +1119,11 @@ class MastodonAdapter extends DecentralizedBackendAdapter
     required String quotingPostId,
   }) async {
     final status = await client.revokeQuote(quotedPostId, quotingPostId);
-    return status.toCapsicum(host, adminRoleIds: _adminRoleIds);
+    return status.toCapsicum(
+      host,
+      adminRoleIds: _adminRoleIds,
+      clientFilters: _clientFilters,
+    );
   }
 
   @override
@@ -1000,7 +1132,11 @@ class MastodonAdapter extends DecentralizedBackendAdapter
       postId,
       quoteApprovalPolicy: policy,
     );
-    return status.toCapsicum(host, adminRoleIds: _adminRoleIds);
+    return status.toCapsicum(
+      host,
+      adminRoleIds: _adminRoleIds,
+      clientFilters: _clientFilters,
+    );
   }
 
   @override
@@ -1016,7 +1152,11 @@ class MastodonAdapter extends DecentralizedBackendAdapter
     return (
       posts: _safeConvert(
         result.statuses,
-        (s) => s.toCapsicum(host, adminRoleIds: _adminRoleIds),
+        (s) => s.toCapsicum(
+          host,
+          adminRoleIds: _adminRoleIds,
+          clientFilters: _clientFilters,
+        ),
         (s) => s.id,
       ).results,
       nextCursor: result.nextMaxId,
@@ -1028,13 +1168,21 @@ class MastodonAdapter extends DecentralizedBackendAdapter
   @override
   Future<Post> bookmarkPost(String id) async {
     final status = await client.bookmarkStatus(id);
-    return status.toCapsicum(host, adminRoleIds: _adminRoleIds);
+    return status.toCapsicum(
+      host,
+      adminRoleIds: _adminRoleIds,
+      clientFilters: _clientFilters,
+    );
   }
 
   @override
   Future<Post> unbookmarkPost(String id) async {
     final status = await client.unbookmarkStatus(id);
-    return status.toCapsicum(host, adminRoleIds: _adminRoleIds);
+    return status.toCapsicum(
+      host,
+      adminRoleIds: _adminRoleIds,
+      clientFilters: _clientFilters,
+    );
   }
 
   // ThreadMuteSupport (#1208)
@@ -1042,13 +1190,21 @@ class MastodonAdapter extends DecentralizedBackendAdapter
   @override
   Future<Post> muteThread(String postId) async {
     final status = await client.muteConversation(postId);
-    return status.toCapsicum(host, adminRoleIds: _adminRoleIds);
+    return status.toCapsicum(
+      host,
+      adminRoleIds: _adminRoleIds,
+      clientFilters: _clientFilters,
+    );
   }
 
   @override
   Future<Post> unmuteThread(String postId) async {
     final status = await client.unmuteConversation(postId);
-    return status.toCapsicum(host, adminRoleIds: _adminRoleIds);
+    return status.toCapsicum(
+      host,
+      adminRoleIds: _adminRoleIds,
+      clientFilters: _clientFilters,
+    );
   }
 
   @override
@@ -1060,13 +1216,21 @@ class MastodonAdapter extends DecentralizedBackendAdapter
   @override
   Future<Post> pinPost(String id) async {
     final status = await client.pinStatus(id);
-    return status.toCapsicum(host, adminRoleIds: _adminRoleIds);
+    return status.toCapsicum(
+      host,
+      adminRoleIds: _adminRoleIds,
+      clientFilters: _clientFilters,
+    );
   }
 
   @override
   Future<Post> unpinPost(String id) async {
     final status = await client.unpinStatus(id);
-    return status.toCapsicum(host, adminRoleIds: _adminRoleIds);
+    return status.toCapsicum(
+      host,
+      adminRoleIds: _adminRoleIds,
+      clientFilters: _clientFilters,
+    );
   }
 
   @override
@@ -1078,7 +1242,11 @@ class MastodonAdapter extends DecentralizedBackendAdapter
     );
     return _safeConvert(
       statuses,
-      (s) => s.toCapsicum(host, adminRoleIds: _adminRoleIds),
+      (s) => s.toCapsicum(
+        host,
+        adminRoleIds: _adminRoleIds,
+        clientFilters: _clientFilters,
+      ),
       (s) => s.id,
     ).results;
   }
@@ -1347,7 +1515,11 @@ class MastodonAdapter extends DecentralizedBackendAdapter
     );
     final converted = _safeConvert(
       notifications,
-      (n) => n.toCapsicum(host, adminRoleIds: _adminRoleIds),
+      (n) => n.toCapsicum(
+        host,
+        adminRoleIds: _adminRoleIds,
+        clientFilters: _clientFilters,
+      ),
       (n) => n.id,
     );
     return NotificationResponse(
@@ -1483,7 +1655,13 @@ class MastodonAdapter extends DecentralizedBackendAdapter
         .toList();
     final statuses = (data['statuses'] as List? ?? [])
         .map((e) => MastodonStatus.fromJson(e as Map<String, dynamic>))
-        .map((s) => s.toCapsicum(host, adminRoleIds: _adminRoleIds))
+        .map(
+          (s) => s.toCapsicum(
+            host,
+            adminRoleIds: _adminRoleIds,
+            clientFilters: _clientFilters,
+          ),
+        )
         .toList();
     final hashtags = (data['hashtags'] as List? ?? [])
         .map((e) => (e as Map<String, dynamic>)['name'] as String)
@@ -1736,7 +1914,11 @@ class MastodonAdapter extends DecentralizedBackendAdapter
     );
     return _safeConvert(
       statuses,
-      (s) => s.toCapsicum(host, adminRoleIds: _adminRoleIds),
+      (s) => s.toCapsicum(
+        host,
+        adminRoleIds: _adminRoleIds,
+        clientFilters: _clientFilters,
+      ),
       (s) => s.id,
     ).results;
   }
@@ -1922,7 +2104,11 @@ class MastodonAdapter extends DecentralizedBackendAdapter
     }
     return _safeConvert(
       statuses,
-      (s) => s.toCapsicum(host, adminRoleIds: _adminRoleIds),
+      (s) => s.toCapsicum(
+        host,
+        adminRoleIds: _adminRoleIds,
+        clientFilters: _clientFilters,
+      ),
       (s) => s.id,
     ).results;
   }
@@ -1950,12 +2136,16 @@ class MastodonAdapter extends DecentralizedBackendAdapter
     _streamings.remove(key)?.dispose();
     // 対応するストリームが無いタブ (DM / チャンネル) では
     // 接続そのものを作らない。'user' へ落とすと別の TL を隠れ購読する (#793)。
-    if (!mastodonCanStream(tab)) return const Stream.empty();
+    // ⚠ Akkoma は張れない購読がある（複数タグ・リモートのみ・#1441）。
+    final akkoma = _isAkkoma;
+    if (!mastodonCanStream(tab, akkoma: akkoma)) return const Stream.empty();
     final token = client.accessToken;
     if (token == null) return const Stream.empty();
     final streaming = MastodonStreaming(
       host: host,
       accessToken: token,
+      akkoma: akkoma,
+      clientFilters: () => _clientFilters,
       adminRoleIds: _adminRoleIds,
       onParseError: onParseError,
       onStreamError: onStreamError,
@@ -1986,6 +2176,7 @@ class MastodonAdapter extends DecentralizedBackendAdapter
     final token = client.accessToken;
     if (token == null) return const Stream.empty();
     _notificationStreaming = MastodonNotificationStreaming(
+      clientFilters: () => _clientFilters,
       host: host,
       accessToken: token,
       adminRoleIds: _adminRoleIds,
@@ -2060,7 +2251,22 @@ class MastodonAdapter extends DecentralizedBackendAdapter
     final failedSteps = <String>[];
     Object? firstError;
     StackTrace? firstStack;
-    if (removeAvatar) {
+    // ⚠ Akkoma は削除の口が無く（404）、update_credentials に空文字で消す (#1447)。
+    final akkoma = _isAkkoma;
+    if (akkoma && (removeAvatar || removeHeader)) {
+      try {
+        account = await client.resetAkkomaProfileImage(
+          avatar: removeAvatar,
+          header: removeHeader,
+        );
+      } catch (e, st) {
+        if (removeAvatar) failedSteps.add('avatar_remove');
+        if (removeHeader) failedSteps.add('header_remove');
+        firstError ??= e;
+        firstStack ??= st;
+      }
+    }
+    if (removeAvatar && !akkoma) {
       try {
         account = await client.deleteProfileAvatar();
       } catch (e, st) {
@@ -2069,7 +2275,7 @@ class MastodonAdapter extends DecentralizedBackendAdapter
         firstStack ??= st;
       }
     }
-    if (removeHeader) {
+    if (removeHeader && !akkoma) {
       try {
         account = await client.deleteProfileHeader();
       } catch (e, st) {
@@ -2104,7 +2310,33 @@ class MastodonAdapter extends DecentralizedBackendAdapter
   @override
   int get maxProfileImageDescriptionLength => 150;
 
+  // LocalOnlyPostSupport (#1440)
+
+  /// ⚠⚠ **Akkoma 系のときだけ。**本家の Mastodon は `visibility=local` を 422 で
+  /// 断る。⚠ 判定は NodeInfo の名前（セッションの復元で全アカウントの host を
+  /// probe する）で、読めていなければ Mastodon として扱う（出さない側）。
+  @override
+  bool get supportsLocalOnlyPosts => _isAkkoma;
+
+  /// Akkoma の `local` は公開とだけ組み合わさる（フォロワーのみ・DM には無い）。
+  @override
+  bool localOnlyAllowedWith(PostScope scope) => scope == PostScope.public;
+
+  /// ⚠ Akkoma は「連合」の REST にもローカルのみを載せる（ログイン時）。
+  /// ストリーミングの `public` には流さない（`public:local` だけ）ので、
+  /// 自分の投稿は楽観挿入で入れないと再読み込みまで出ない。
+  @override
+  bool get federatedTimelineIncludesLocalOnly => supportsLocalOnlyPosts;
+
   // PostingDefaultsSupport (#1210)
+
+  /// ⚠ Akkoma は保存しない (#1443)。
+  @override
+  bool get supportsDefaultSensitive => !_isAkkoma;
+
+  /// ⚠ Akkoma は持たない (#1443)。
+  @override
+  bool get supportsDefaultLanguage => !_isAkkoma;
 
   @override
   Future<User> updatePostingDefaults({
@@ -2113,9 +2345,15 @@ class MastodonAdapter extends DecentralizedBackendAdapter
     String? language,
     String? quotePolicy,
     bool? spoilerField,
+    bool localOnly = false,
   }) async {
     final account = await client.updateCredentials(
-      sourcePrivacy: scope == null ? null : mastodonVisibilityFromScope(scope),
+      sourcePrivacy: scope == null
+          ? null
+          : mastodonVisibilityToSend(
+              scope,
+              localOnly: localOnly && supportsLocalOnlyPosts,
+            ),
       sourceSensitive: sensitive,
       sourceLanguage: language,
       sourceQuotePolicy: quotePolicy,

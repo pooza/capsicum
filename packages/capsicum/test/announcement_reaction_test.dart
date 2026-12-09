@@ -207,6 +207,103 @@ void main() {
     final anns = container.read(announcementProvider).value!.announcements;
     expect(anns.first.reactions, isEmpty);
   });
+
+  test('⚠⚠ 素早く 2 回押しても、先に押した分の取り直しで上書きしない（#1438）', () async {
+    final adapter = _GatedAdapter();
+    final container = ProviderContainer(
+      overrides: [currentAdapterProvider.overrideWithValue(adapter)],
+    );
+    addTearDown(container.dispose);
+    // autoDispose なので、見ている人を置いておく（途中で作り直させない）。
+    container.listen(announcementProvider, (_, _) {});
+    await container.read(announcementProvider.future);
+    adapter.gated = true;
+    final notifier = container.read(announcementProvider.notifier);
+
+    final first = notifier.toggleReaction('x', 'tada', add: true);
+    final second = notifier.toggleReaction('x', 'tada', add: false);
+    await pumpEventQueue();
+
+    // 後に押した分（外した）の値を先に返し、先に押した分（付けた）の古い値を後から返す。
+    for (final fetch in adapter.fetches.reversed) {
+      fetch.complete(
+        fetch == adapter.fetches.last
+            ? [_ann('x', const [])]
+            : [
+                _ann('x', const [
+                  AnnouncementReaction(name: 'tada', count: 1, me: true),
+                ]),
+              ],
+      );
+      await pumpEventQueue();
+    }
+    await Future.wait([first, second]);
+
+    expect(_hasReaction(container, 'x', 'tada'), isFalse);
+  });
+
+  test('⚠ 先に押した分が失敗しても、後に押した分の楽観値を巻き戻さない（#1438）', () async {
+    final adapter = _GatedAdapter()..failAdd = true;
+    final container = ProviderContainer(
+      overrides: [currentAdapterProvider.overrideWithValue(adapter)],
+    );
+    addTearDown(container.dispose);
+    container.listen(announcementProvider, (_, _) {});
+    await container.read(announcementProvider.future);
+    final notifier = container.read(announcementProvider.notifier);
+    adapter.gated = true;
+
+    final addGate = adapter.addGate = Completer<void>();
+    final first = notifier.toggleReaction('x', 'tada', add: true);
+    // 2 回目は「別のリアクションを付ける」。1 回目の失敗で巻き戻されないこと。
+    final second = notifier.toggleReaction('x', 'party', add: true);
+    await pumpEventQueue();
+    addGate.complete();
+    await expectLater(first, throwsException);
+    await pumpEventQueue();
+
+    expect(_hasReaction(container, 'x', 'party'), isTrue);
+    for (final fetch in adapter.fetches) {
+      if (!fetch.isCompleted) {
+        fetch.complete([
+          _ann('x', const [
+            AnnouncementReaction(name: 'party', count: 1, me: true),
+          ]),
+        ]);
+      }
+    }
+    await second;
+  });
+}
+
+/// 取り直しを手で返す（後着の順を作る）ためのアダプタ。
+class _GatedAdapter extends Mock
+    implements
+        DecentralizedBackendAdapter,
+        AnnouncementSupport,
+        AnnouncementReactionSupport {
+  bool gated = false;
+  bool failAdd = false;
+  Completer<void>? addGate;
+  final fetches = <Completer<List<Announcement>>>[];
+
+  @override
+  Future<List<Announcement>> getAnnouncements() {
+    if (!gated) return Future.value([_ann('x', const [])]);
+    final fetch = Completer<List<Announcement>>();
+    fetches.add(fetch);
+    return fetch.future;
+  }
+
+  @override
+  Future<void> addAnnouncementReaction(String id, String name) async {
+    final gate = addGate;
+    if (gate != null && name == 'tada') await gate.future;
+    if (failAdd && name == 'tada') throw Exception('rate limited');
+  }
+
+  @override
+  Future<void> removeAnnouncementReaction(String id, String name) async {}
 }
 
 class _NonReactionAdapter extends Mock

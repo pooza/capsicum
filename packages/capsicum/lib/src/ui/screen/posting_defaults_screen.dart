@@ -48,6 +48,10 @@ String? effectiveDefaultQuotePolicy(PostScope scope, String? policy) {
 
 class _PostingDefaultsScreenState extends ConsumerState<PostingDefaultsScreen> {
   late PostScope _scope;
+
+  /// 既定が「ローカルのみ」か (#1440・Akkoma)。⚠⚠ **読み込んで持っておかないと、
+  /// 保存し直しで公開へ書き換える**（#1440 の 4）。
+  bool _localOnly = false;
   late bool _sensitive;
   late String _language;
   String? _quotePolicy;
@@ -73,6 +77,7 @@ class _PostingDefaultsScreenState extends ConsumerState<PostingDefaultsScreen> {
     _scope = scope != null && _scopes.contains(scope)
         ? scope
         : PostScope.public;
+    _localOnly = accountDefaultScope(user, adapter).localOnly;
     _sensitive = user?.defaultSensitive ?? false;
     _language = user?.defaultLanguage ?? _noLanguage;
     // ⚠ 引用の許可は、サーバーが返したときだけ出す（4.5 より前は無い）。
@@ -95,10 +100,12 @@ class _PostingDefaultsScreenState extends ConsumerState<PostingDefaultsScreen> {
     try {
       final user = await support.updatePostingDefaults(
         scope: _scope,
-        sensitive: _sensitive,
-        language: _language,
+        // ⚠ 保存できない項目は送らない (#1443・Akkoma)。
+        sensitive: support.supportsDefaultSensitive ? _sensitive : null,
+        language: support.supportsDefaultLanguage ? _language : null,
         quotePolicy: effectiveDefaultQuotePolicy(_scope, _quotePolicy),
         spoilerField: _spoilerField,
+        localOnly: _localOnly,
       );
       // ⚠ 開いたアカウントの手元の `User` を差し替える（現在のアカウントでなくても・#1361）。
       // 差し替えないと、次の取り直し（#1185 の TTL）まで投稿フォームが古い既定で
@@ -168,7 +175,14 @@ class _PostingDefaultsScreenState extends ConsumerState<PostingDefaultsScreen> {
                     RadioGroup<PostScope>(
                       groupValue: _scope,
                       onChanged: (value) {
-                        if (value != null) setState(() => _scope = value);
+                        if (value == null) return;
+                        setState(() {
+                          _scope = value;
+                          // ⚠ Akkoma の「ローカルのみ」は公開とだけ組み合わさる。
+                          if (!localOnlyAllowedWith(adapter, value)) {
+                            _localOnly = false;
+                          }
+                        });
                       },
                       child: Column(
                         children: [
@@ -181,12 +195,29 @@ class _PostingDefaultsScreenState extends ConsumerState<PostingDefaultsScreen> {
                         ],
                       ),
                     ),
-                    const _Header('閲覧注意'),
-                    SwitchListTile(
-                      title: const Text('メディアを常に閲覧注意にする'),
-                      value: _sensitive,
-                      onChanged: (value) => setState(() => _sensitive = value),
-                    ),
+                    // ローカルのみ (#1440)。⚠ 送れるサーバー（Akkoma）だけに出す。
+                    if (canPostLocalOnly(adapter))
+                      SwitchListTile(
+                        key: const ValueKey('posting-defaults-local-only'),
+                        title: const Text('ローカルのみ'),
+                        subtitle: const Text('ほかのサーバーへは届けません。公開のときだけ選べます。'),
+                        value: _localOnly,
+                        onChanged: localOnlyAllowedWith(adapter, _scope)
+                            ? (value) => setState(() => _localOnly = value)
+                            : null,
+                      ),
+                    // ⚠ 保存できないサーバー（Akkoma）には出さない (#1443)。
+                    // 出すと「保存しました」と出て、開き直すと戻っている。
+                    if (_support!.supportsDefaultSensitive ||
+                        _spoilerField != null)
+                      const _Header('閲覧注意'),
+                    if (_support!.supportsDefaultSensitive)
+                      SwitchListTile(
+                        title: const Text('メディアを常に閲覧注意にする'),
+                        value: _sensitive,
+                        onChanged: (value) =>
+                            setState(() => _sensitive = value),
+                      ),
                     if (_spoilerField != null)
                       SwitchListTile(
                         title: const Text('CW の欄を最初から開いておく'),
@@ -195,24 +226,28 @@ class _PostingDefaultsScreenState extends ConsumerState<PostingDefaultsScreen> {
                         onChanged: (value) =>
                             setState(() => _spoilerField = value),
                       ),
-                    const _Header('言語'),
-                    Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 16),
-                      child: DropdownButton<String>(
-                        isExpanded: true,
-                        value: _language,
-                        items: [
-                          for (final entry in languages.entries)
-                            DropdownMenuItem(
-                              value: entry.key,
-                              child: Text(entry.value),
-                            ),
-                        ],
-                        onChanged: (value) {
-                          if (value != null) setState(() => _language = value);
-                        },
+                    if (_support!.supportsDefaultLanguage) ...[
+                      const _Header('言語'),
+                      Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 16),
+                        child: DropdownButton<String>(
+                          isExpanded: true,
+                          value: _language,
+                          items: [
+                            for (final entry in languages.entries)
+                              DropdownMenuItem(
+                                value: entry.key,
+                                child: Text(entry.value),
+                              ),
+                          ],
+                          onChanged: (value) {
+                            if (value != null) {
+                              setState(() => _language = value);
+                            }
+                          },
+                        ),
                       ),
-                    ),
+                    ],
                     if (_quotePolicy != null) ...[
                       const _Header('引用の許可'),
                       // ⚠ フォロワーのみの間は「許可しない」で固定する（Web と

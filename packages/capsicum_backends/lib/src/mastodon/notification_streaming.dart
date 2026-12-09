@@ -4,6 +4,7 @@ import 'package:capsicum_core/capsicum_core.dart';
 import 'package:fediverse_objects/fediverse_objects.dart';
 
 import '../notification_streaming_base.dart';
+import 'akkoma_filters.dart';
 import 'extensions.dart';
 
 /// Mastodon の `user` stream から notification / announcement event を拾って
@@ -22,7 +23,11 @@ class MastodonNotificationStreaming extends NotificationStreamingBase {
     super.onStreamError,
     super.onReconnectExhausted,
     super.onConnectionEvent,
+    this.clientFilters,
   });
+
+  /// Akkoma のフィルター (#1444)。⚠ 読み直しが届くよう、値ではなく取り出し方で持つ。
+  final List<AkkomaV1Filter> Function()? clientFilters;
 
   @override
   Uri buildStreamUri() => Uri(
@@ -37,8 +42,12 @@ class MastodonNotificationStreaming extends NotificationStreamingBase {
   String? buildSubscribeMessage() => null;
 
   @override
-  Notification? parseNotificationMessage(String message) =>
-      parseMessage(message, host, adminRoleIds: adminRoleIds);
+  Notification? parseNotificationMessage(String message) => parseMessage(
+    message,
+    host,
+    adminRoleIds: adminRoleIds,
+    clientFilters: clientFilters?.call() ?? const [],
+  );
 
   /// `user` stream の 1 メッセージを [Notification] に変換する。notification /
   /// announcement 以外の event (update / delete 等) は本経路の対象外で null。
@@ -47,6 +56,7 @@ class MastodonNotificationStreaming extends NotificationStreamingBase {
     String message,
     String host, {
     Set<String> adminRoleIds = const {},
+    List<AkkomaV1Filter> clientFilters = const [],
   }) {
     final json = jsonDecode(message) as Map<String, dynamic>;
     final event = json['event'];
@@ -55,9 +65,11 @@ class MastodonNotificationStreaming extends NotificationStreamingBase {
       final notifJson = payload is String
           ? jsonDecode(payload) as Map<String, dynamic>
           : payload as Map<String, dynamic>;
-      return MastodonNotification.fromJson(
-        notifJson,
-      ).toCapsicum(host, adminRoleIds: adminRoleIds);
+      return MastodonNotification.fromJson(notifJson).toCapsicum(
+        host,
+        adminRoleIds: adminRoleIds,
+        clientFilters: clientFilters,
+      );
     }
     if (event == 'announcement') {
       final annJson = payload is String

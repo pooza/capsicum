@@ -25,6 +25,7 @@ const _emojiReactionPalettePrefix = 'emoji_reaction_palette_';
 const _pinnedHashtagsPrefix = 'pinned_hashtags_';
 const _hideLivecureKey = 'hide_livecure';
 const _mfmAnimationKey = 'mfm_animation_enabled';
+const _animatedImagePolicyKey = 'animated_image_policy';
 const _themeModeKey = 'theme_mode';
 const _absoluteTimeKey = 'absolute_time';
 const _confirmPostAccountAfterIdleKey = 'confirm_post_account_after_idle';
@@ -118,6 +119,20 @@ enum NowPlayingUrlProvider {
 /// デコの座標計算は丸前提のため、squircle 選択時は位置ずれが生じる仕様
 /// (詳細は #372 のコメント参照)。
 enum AvatarShape { auto, circle, squircle }
+
+/// 動く画像（アイコン・カスタム絵文字・アイコンデコ・添付の GIF）を動かすか
+/// (#1427)。⚠ 決めるのは画面に出ている間の描き直しで、電池の持ちに効く。
+enum AnimatedImagePolicy {
+  /// 電源につながっている間は動かす。バッテリで動作中・省電力モードでは止める。
+  /// バッテリの無い端末（状態が分からない）は動かす側に倒す。
+  auto,
+
+  /// 常に動かす（#1427 より前と同じ）。
+  always,
+
+  /// 常に止める。デスクトップではカーソルを乗せている間だけ動かす。
+  never,
+}
 
 // ---------------------------------------------------------------------------
 // 単一値を SharedPreferences に保存する Notifier の共通基底 (#927)。
@@ -1463,6 +1478,29 @@ class MfmAnimationEnabledNotifier extends PersistedNotifier<bool> {
   Future<void> setEnabled(bool value) => persist(value);
 }
 
+/// 動く画像を動かすか (#1427)。既定は「自動」（2026-11-26 pooza）。実際に
+/// 動かすかは電源の状態と合わせて `imagesAnimateProvider` が決める。
+final animatedImagePolicyProvider =
+    NotifierProvider<AnimatedImagePolicyNotifier, AnimatedImagePolicy>(
+      AnimatedImagePolicyNotifier.new,
+    );
+
+class AnimatedImagePolicyNotifier
+    extends PersistedNotifier<AnimatedImagePolicy> {
+  @override
+  AnimatedImagePolicy get defaultValue => AnimatedImagePolicy.auto;
+  @override
+  AnimatedImagePolicy? readSaved(SharedPreferences prefs) => _enumByName(
+    AnimatedImagePolicy.values,
+    prefs.getString(_animatedImagePolicyKey),
+  );
+  @override
+  Future<void> writeSaved(SharedPreferences prefs, AnimatedImagePolicy value) =>
+      prefs.setString(_animatedImagePolicyKey, value.name);
+
+  Future<void> setPolicy(AnimatedImagePolicy policy) => persist(policy);
+}
+
 class HideLivecureNotifier extends PersistedNotifier<bool> {
   @override
   bool get defaultValue => false;
@@ -2573,6 +2611,7 @@ final backedUpPreferenceProviders = <ProviderOrFamily>[
   hideInstanceTickerProvider,
   hideLivecureProvider,
   mfmAnimationEnabledProvider,
+  animatedImagePolicyProvider,
   emojiZeroWidthSpaceProvider,
   colorEmojiFallbackProvider,
   userHoverPopupProvider,

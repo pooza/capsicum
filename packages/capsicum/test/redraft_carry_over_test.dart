@@ -449,7 +449,6 @@ void main() {
     /// 「まだ入れていない」をここへ書くと、今回の穴がそのまま戻る。
     const notApplicable = <String, Map<String, String>>{
       'mastodon': {
-        'localOnly': '本家 Mastodon に「ローカルのみ」が無い',
         'channelId': 'Mastodon にチャンネルが無い',
         'visibleUserIds': 'Mastodon のダイレクトは宛先を本文のメンションで決める（宛先の項目が無い）',
       },

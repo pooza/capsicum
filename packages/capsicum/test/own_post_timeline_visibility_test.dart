@@ -98,11 +98,32 @@ void main() {
       );
     });
 
-    test('localOnly な public は連合には載らない', () {
+    test('localOnly な public は連合には載らない（Misskey のグローバル）', () {
       expect(
         ownPostAppearsInTimeline(
           TimelineType.federated,
           post(PostScope.public, localOnly: true),
+        ),
+        isFalse,
+      );
+    });
+
+    test('⚠ 連合にローカルのみも載るサーバー（Akkoma）なら載る (#1440)', () {
+      // ⚠ 載せないと、Akkoma はストリーミングの `public` にも流さないので
+      // 再読み込みするまで出ない（2026-12-09 の確かめで見つかった）。
+      expect(
+        ownPostAppearsInTimeline(
+          TimelineType.federated,
+          post(PostScope.public, localOnly: true),
+          federatedIncludesLocalOnly: true,
+        ),
+        isTrue,
+      );
+      expect(
+        ownPostAppearsInTimeline(
+          TimelineType.federated,
+          post(PostScope.unlisted),
+          federatedIncludesLocalOnly: true,
         ),
         isFalse,
       );

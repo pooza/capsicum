@@ -1,6 +1,8 @@
 import 'package:capsicum_core/capsicum_core.dart';
 import 'package:fediverse_objects/fediverse_objects.dart';
 
+import 'akkoma_filters.dart';
+
 const mastodonVisibilityRosetta = <String, PostScope>{
   'public': PostScope.public,
   'unlisted': PostScope.unlisted,
@@ -10,6 +12,72 @@ const mastodonVisibilityRosetta = <String, PostScope>{
 
 String mastodonVisibilityFromScope(PostScope scope) =>
     mastodonVisibilityRosetta.entries.firstWhere((e) => e.value == scope).key;
+
+/// Akkoma の公開範囲「ローカルのみ」(#1440)。公開と同じ見え方で、連合しない。
+///
+/// ⚠⚠ **[mastodonVisibilityRosetta] に足さない。**capsicum では公開範囲ではなく
+/// 「公開 + [Post.localOnly]」（Misskey の「連合なし」と同じ形）で持つので、
+/// 写すと `PostScope` が 2 つの文字列に当たり、送る側の逆引きが壊れる。
+const akkomaLocalVisibility = 'local';
+
+/// 受け取った `visibility` を公開範囲へ写す。⚠ `local` は公開（連合しないことは
+/// [mastodonVisibilityIsLocalOnly] で見る）。知らない値は null。
+///
+/// ⚠⚠ #1440 より前は `local` を知らず、呼ぶ側の `?? PostScope.public` で**ただの
+/// 公開**になっていた ＝ ローカルのみの投稿への返信・再編集が連合に出た。
+PostScope? mastodonScopeFromVisibility(String? visibility) =>
+    visibility == akkomaLocalVisibility
+    ? PostScope.public
+    : mastodonVisibilityRosetta[visibility];
+
+/// ヘッダーの画像が「未設定のときの既定」か (#1362 / #1446)。
+///
+/// - Mastodon: `/headers/original/missing.png`（1×1 の透明な PNG）
+/// - Akkoma: `/images/banner.png`（未設定でもこれを返す・#1446）
+///
+/// どちらも Web 版と同じく「なし」として扱う。⚠ アバターの既定はそのまま出す。
+bool mastodonHeaderIsDefault(String header) =>
+    header.endsWith('/headers/original/missing.png') ||
+    header.endsWith('/images/banner.png');
+
+/// Akkoma で本人がフォロー数（[list] が `hide_follows`）・フォロワー数
+/// （`hide_followers`）を隠しているか (#1446)。
+///
+/// ⚠ Akkoma は「一覧を隠す」と「数を隠す」の**両方**が立つと数を 0 にする
+/// （`AccountView`）。本人には本当の数を返すので、0 のときだけ隠したと読む。
+bool akkomaCountHidden({
+  required int count,
+  required Map<String, dynamic>? pleroma,
+  required String list,
+}) => count == 0 && pleroma?['${list}_count'] == true && pleroma?[list] == true;
+
+/// 投稿の会話をミュートしているか (#1442)。
+///
+/// ⚠⚠ **Akkoma の `muted` は「会話のミュート」または「投稿者のミュート」。**
+/// ミュートした人の投稿で「会話のミュートを解除」が出て、押しても空振りしていた。
+/// 会話だけを表すのは `pleroma.thread_muted` なので、あればそちらを使う
+/// （本家 Mastodon は `pleroma` を返さないので従来どおり `muted`）。
+bool? mastodonThreadMuted({
+  required bool? muted,
+  required Map<String, dynamic>? pleroma,
+}) {
+  final threadMuted = pleroma?['thread_muted'];
+  return threadMuted is bool ? threadMuted : muted;
+}
+
+/// 受け取った `visibility` が「ローカルのみ」か (#1440)。
+bool mastodonVisibilityIsLocalOnly(String? visibility) =>
+    visibility == akkomaLocalVisibility;
+
+/// 送る `visibility`。[localOnly] は**公開とだけ**組み合わさる（Akkoma の `local`）。
+///
+/// ⚠ 公開以外と組み合わせて呼ばれたら、その公開範囲のまま送る（`local` は公開より
+/// 狭いが、フォロワーのみ・DM とは別の軸で、どちらが狭いとも言えない）。投稿画面は
+/// そもそも組み合わせを作らない（[LocalOnlyPostSupport.localOnlyAllowedWith]）。
+String mastodonVisibilityToSend(PostScope scope, {bool localOnly = false}) =>
+    localOnly && scope == PostScope.public
+    ? akkomaLocalVisibility
+    : mastodonVisibilityFromScope(scope);
 
 const mastodonAttachmentTypeMap = <String, AttachmentType>{
   'image': AttachmentType.image,
@@ -31,14 +99,23 @@ extension CapsicumMastodonAccountExtension on MastodonAccount {
       // ヘッダーが未設定でも Mastodon は既定の画像（1×1 の透明な PNG）を返す。
       // Web 版の `nullIfMissing` と同じく「なし」として扱う (#1362)。
       // ⚠ アバターの missing.png は既定のアバターとして表示するので、そのまま。
-      bannerUrl: header.endsWith('/headers/original/missing.png')
-          ? null
-          : header,
+      bannerUrl: mastodonHeaderIsDefault(header) ? null : header,
       avatarDescription: avatarDescription,
       bannerDescription: headerDescription,
       description: note,
       followersCount: followersCount,
       followingCount: followingCount,
+      // ⚠ Akkoma は隠した数を 0 で返す (#1446)。
+      followingCountHidden: akkomaCountHidden(
+        count: followingCount,
+        pleroma: pleroma,
+        list: 'hide_follows',
+      ),
+      followersCountHidden: akkomaCountHidden(
+        count: followersCount,
+        pleroma: pleroma,
+        list: 'hide_followers',
+      ),
       postCount: statusesCount,
       isBot: bot ?? false,
       // 標準 Mastodon API の `group` boolean を優先。`actor_type` は REST
@@ -72,7 +149,10 @@ extension CapsicumMastodonAccountExtension on MastodonAccount {
       },
       url: url,
       createdAt: createdAt,
-      defaultScope: mastodonVisibilityRosetta[source?['privacy'] as String?],
+      defaultScope: mastodonScopeFromVisibility(source?['privacy'] as String?),
+      defaultLocalOnly: mastodonVisibilityIsLocalOnly(
+        source?['privacy'] as String?,
+      ),
       // 投稿設定の既定 (#1194)。⚠⚠ **`privacy` と同じ画面で設定するのに、
       // これらだけ取り残されていた。**`source` は 4 つとも返している
       // （`REST::CredentialAccountSerializer#source`）。
@@ -152,8 +232,21 @@ extension CapsicumMastodonStatusExtension on MastodonStatus {
     String localHost, {
     bool pinned = false,
     Set<String> adminRoleIds = const {},
+    List<AkkomaV1Filter> clientFilters = const [],
+    DateTime? now,
   }) {
-    final filterMatches = _parseFilterMatches(filtered);
+    // ⚠ Akkoma はサーバーがフィルターを当てないので、端末で本文と照らす (#1444)。
+    // ブーストの外側は本文が空なので、中身で照らす（一覧から落とす判定は外側を見る）。
+    final shown = reblog ?? this;
+    final filterMatches = [
+      ..._parseFilterMatches(filtered),
+      ...akkomaFilterMatches(
+        content: shown.content,
+        spoilerText: shown.spoilerText,
+        filters: clientFilters,
+        now: now ?? DateTime.now(),
+      ),
+    ];
     final quoteResult = _parseQuoteResult(
       quote,
       localHost,
@@ -165,7 +258,8 @@ extension CapsicumMastodonStatusExtension on MastodonStatus {
       author: account.toCapsicum(localHost, adminRoleIds: adminRoleIds),
       content: content,
       isHtml: true,
-      scope: mastodonVisibilityRosetta[visibility] ?? PostScope.public,
+      scope: mastodonScopeFromVisibility(visibility) ?? PostScope.public,
+      localOnly: mastodonVisibilityIsLocalOnly(visibility),
       attachments: mediaAttachments.map((a) => a.toCapsicum()).toList(),
       favouriteCount: favouritesCount,
       reblogCount: reblogsCount,
@@ -174,10 +268,15 @@ extension CapsicumMastodonStatusExtension on MastodonStatus {
       favourited: favourited ?? false,
       reblogged: reblogged ?? false,
       bookmarked: bookmarked ?? false,
-      threadMuted: muted,
+      threadMuted: mastodonThreadMuted(muted: muted, pleroma: pleroma),
       sensitive: sensitive ?? false,
       inReplyToId: inReplyToId,
-      reblog: reblog?.toCapsicum(localHost, adminRoleIds: adminRoleIds),
+      reblog: reblog?.toCapsicum(
+        localHost,
+        adminRoleIds: adminRoleIds,
+        clientFilters: clientFilters,
+        now: now,
+      ),
       quote: quoteResult?.post,
       quoteState: quoteResult?.state,
       spoilerText: spoilerText?.isNotEmpty == true ? spoilerText : null,
@@ -313,8 +412,9 @@ bool _isQuotable(Map<String, dynamic>? quoteApproval) {
           ? quote['spoiler_text'] as String
           : null,
       scope:
-          mastodonVisibilityRosetta[quote['visibility'] as String?] ??
+          mastodonScopeFromVisibility(quote['visibility'] as String?) ??
           PostScope.public,
+      localOnly: mastodonVisibilityIsLocalOnly(quote['visibility'] as String?),
       attachments: ((quote['media_attachments'] as List<dynamic>?) ?? [])
           .whereType<Map<String, dynamic>>()
           .map(
@@ -497,9 +597,12 @@ Set<NotificationType> get mastodonFilterableNotificationTypes =>
     mastodonNotificationTypeMap.values.toSet();
 
 extension CapsicumMastodonNotificationExtension on MastodonNotification {
+  /// ⚠ [clientFilters] は Akkoma のフィルター (#1444)。Akkoma は v2 の通知を
+  /// 持たないので、束ねた通知（v2）の側には渡さない。
   Notification toCapsicum(
     String localHost, {
     Set<String> adminRoleIds = const {},
+    List<AkkomaV1Filter> clientFilters = const [],
   }) {
     return Notification(
       id: id,
@@ -508,7 +611,11 @@ extension CapsicumMastodonNotificationExtension on MastodonNotification {
       user: _mastodonNotificationTypesWithoutActor.contains(type)
           ? null
           : account.toCapsicum(localHost, adminRoleIds: adminRoleIds),
-      post: status?.toCapsicum(localHost, adminRoleIds: adminRoleIds),
+      post: status?.toCapsicum(
+        localHost,
+        adminRoleIds: adminRoleIds,
+        clientFilters: clientFilters,
+      ),
       collection: collection?.toCapsicum(),
       severance: event?.toCapsicum(),
       moderationWarning: moderationWarning?.toCapsicum(),

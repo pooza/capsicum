@@ -24,8 +24,12 @@ import 'support/dart_source.dart';
 /// `void FlutterWindow::OnDestroy() {` を前提にしている）。落ちたら「壊れた」
 /// ではなく「検査を作り直せ」の合図。
 void main() {
-  /// [signature] で始まる関数の本体（コメントは空白へ潰してある）。
-  String functionBody(String masked, String signature) {
+  /// [signature] で始まる C++ の関数の本体（コメントは空白へ潰してある）。
+  ///
+  /// ⚠ `support/dart_source.dart` の `functionBody` とは別物（#1438 で名前を
+  /// 分けた）。あちらは Dart の括弧の対で数えるが、こちらは C++ のソースを
+  /// 「行頭の `}`」までで切る。
+  String cppFunctionText(String masked, String signature) {
     final start = masked.indexOf(signature);
     expect(start, isNot(-1), reason: '$signature が見つからない（改名した？）');
     // 関数の終端は、行頭の `}`。
@@ -36,7 +40,7 @@ void main() {
 
   /// `OnDestroy` が `window_alive = false` にする共有状態の名前。
   Set<String> statesClearedOnDestroy(String source) {
-    final body = functionBody(
+    final body = cppFunctionText(
       maskComments(source),
       'void FlutterWindow::OnDestroy() {',
     );
@@ -47,7 +51,7 @@ void main() {
 
   /// `OnDestroy` が倒したのに、`OnCreate` が立て直していない共有状態。
   Set<String> statesNotRevived(String source) {
-    final body = functionBody(
+    final body = cppFunctionText(
       maskComments(source),
       'bool FlutterWindow::OnCreate() {',
     );

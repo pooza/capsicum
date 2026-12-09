@@ -39,6 +39,7 @@ import '../util/relative_time.dart';
 import '../util/reply_compose_extra.dart';
 import '../util/sensitive_media.dart';
 import '../util/visible_timeline.dart';
+import 'animated_image_gate.dart';
 import 'clip_add_sheet.dart';
 import 'content_parser.dart';
 import 'cross_account_boost.dart';
@@ -1373,8 +1374,10 @@ class _PostTileState extends ConsumerState<PostTile> {
     // ⚠ サーバーの `tags` を正本に、表示の形は本文から (#1056)。素の
     // `extractHashtags` だと、リンクにならずに連合してきたタグを取りこぼす。
     final hashtags = postHashtags(targetPost);
-    final canRetag = _canRetag(targetPost);
-    final hasNowPlayingTag = _hasNowPlayingTag(targetPost);
+    // ⚠ どちらもモロヘイヤが投稿し直す口なので、アンケート付きには出さない (#1439)。
+    final canRepost = mulukhiyaRepostApplies(targetPost);
+    final canRetag = canRepost && _canRetag(targetPost);
+    final hasNowPlayingTag = canRepost && _hasNowPlayingTag(targetPost);
     final hasMulukhiya = ref.read(currentMulukhiyaProvider) != null;
     final canBoostToOtherAccount =
         (targetPost.scope == PostScope.public ||
@@ -3276,11 +3279,13 @@ class _QuoteCardState extends ConsumerState<_QuoteCard> {
                     onTap: () => openProfile(context, quote.author),
                     child: ClipRRect(
                       borderRadius: BorderRadius.circular(4),
-                      child: Image.network(
-                        quote.author.avatarUrl!,
-                        width: 16,
-                        height: 16,
-                        fit: BoxFit.cover,
+                      child: AnimatedImageGate(
+                        child: Image.network(
+                          quote.author.avatarUrl!,
+                          width: 16,
+                          height: 16,
+                          fit: BoxFit.cover,
+                        ),
                       ),
                     ),
                   ),
@@ -3586,12 +3591,16 @@ class _AttachmentThumbnailsState extends ConsumerState<_AttachmentThumbnails> {
         color: Theme.of(context).colorScheme.surfaceContainerHighest,
       );
     } else {
-      media = Image.network(
-        imageUrl,
-        fit: fit,
-        errorBuilder: (_, _, _) => Container(
-          color: Theme.of(context).colorScheme.surfaceContainerHighest,
-          child: const Icon(Icons.broken_image_outlined),
+      // 動く添付（GIF・Misskey の APNG / WebP）を設定と電源の状態に合わせて
+      // 止める (#1427)。開いたメディアビューアでは止めない。
+      media = AnimatedImageGate(
+        child: Image.network(
+          imageUrl,
+          fit: fit,
+          errorBuilder: (_, _, _) => Container(
+            color: Theme.of(context).colorScheme.surfaceContainerHighest,
+            child: const Icon(Icons.broken_image_outlined),
+          ),
         ),
       );
     }

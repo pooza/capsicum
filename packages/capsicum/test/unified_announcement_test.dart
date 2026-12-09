@@ -112,6 +112,43 @@ void main() {
       expect(first.totalAccounts, 1);
     });
 
+    test('⚠ allSettled は全員が返るまで完了しない（引っ張って更新・#1438）', () async {
+      final slow = _Adapter();
+      final gate = Completer<List<Announcement>>();
+      when(() => slow.getAnnouncements()).thenAnswer((_) => gate.future);
+      final container = containerFor([_account('a', 'slow.example', slow)]);
+      container.listen(unifiedAnnouncementProvider, (_, _) {});
+
+      await container.refresh(unifiedAnnouncementProvider.future);
+      var settled = false;
+      unawaited(
+        container
+            .read(unifiedAnnouncementProvider.notifier)
+            .allSettled
+            .then((_) => settled = true),
+      );
+      await pumpEventQueue();
+      expect(settled, isFalse, reason: 'まだ返っていないのに、くるくるを消している');
+
+      gate.complete([_announcement('slow', 1)]);
+      await pumpEventQueue();
+      expect(settled, isTrue);
+    });
+
+    test('⚠ 全員が落ちても allSettled は完了する（くるくるを止めない）', () async {
+      final broken = _Adapter();
+      when(() => broken.getAnnouncements()).thenThrow(Exception('down'));
+      final container = containerFor([_account('a', 'broken.example', broken)]);
+      container.listen(unifiedAnnouncementProvider, (_, _) {});
+
+      await container.read(unifiedAnnouncementProvider.future);
+      await container
+          .read(unifiedAnnouncementProvider.notifier)
+          .allSettled
+          .timeout(const Duration(seconds: 1));
+      expect(container.read(unifiedAnnouncementProvider).hasError, isTrue);
+    });
+
     test('⚠⚠ 取り直しの間も前の一覧を出し続ける（空にしない・v2.16 のレビュー）', () async {
       final adapter = _Adapter();
       final gate = Completer<List<Announcement>>();

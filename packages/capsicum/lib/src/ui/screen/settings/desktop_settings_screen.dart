@@ -9,6 +9,7 @@ import '../../../provider/preferences_provider.dart';
 import '../../../provider/update_check_provider.dart';
 import '../../../service/launch_at_login_service.dart';
 import '../../../service/resident_mode_service.dart';
+import '../../../service/store_update_checker.dart';
 import '../../../service/update_checker.dart';
 
 /// デスクトップ（macOS / Linux / Windows）専用の設定をまとめた画面。
@@ -81,15 +82,14 @@ class DesktopSettingsScreen extends ConsumerWidget {
                   ref.read(launchAtLoginProvider.notifier).setEnabled(value),
             ),
           // 新しい版を確かめられるビルドだけ（直配の Linux は GitHub Releases・
-          // #641、ストア版の Windows は Microsoft Store・#1416）。macOS は
-          // 確かめないので出さない（#1417）。
+          // #641、ストア版の Windows / macOS はストアそのもの・#1416 / #1417）。
           if (updateCheckSupported)
             SwitchListTile(
               title: const Text('起動時に新しいバージョンを確認'),
               subtitle: Text(
                 kIsDirectChannelBuild
                     ? 'GitHub Releases の最新版を確認し、新しいバージョンがあれば通知します'
-                    : 'Microsoft Store に新しいバージョンがあれば通知します',
+                    : '${StoreUpdateChecker.storeName} に新しいバージョンがあれば通知します',
               ),
               value: ref.watch(updateCheckEnabledProvider),
               onChanged: (value) => ref
