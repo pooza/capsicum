@@ -110,7 +110,13 @@ class _FilterListScreenState extends ConsumerState<FilterListScreen> {
                   if (snapshot.error is FiltersUnavailable) {
                     // ⚠ Akkoma は v1 のフィルターを読み込んで表示に当てている
                     // （#1444）。「使えない」と言うと、効いているのに効いて
-                    // いないように読める。作る・変えるは #1445（on-hold）。
+                    // いないように読める。作る・変えるは #1445（v2.18）。
+                    //
+                    // ⚠⚠ **「Web で作った」と書かない。**akkoma-fe には
+                    // `/api/v1/filters` を作る画面が無く、設定の「単語フィルタ」は
+                    // Web 側の設定（`muteWords`）で、ここでは読んでいない。
+                    // 「Web で作って」と案内すると、作っても効かない
+                    // （v2.17 の確かめで踏んだ）。
                     final host = ref.read(currentAccountProvider)?.key.host;
                     if (host != null &&
                         isAkkomaFamily(knownSoftwareName(host))) {
@@ -118,8 +124,9 @@ class _FilterListScreenState extends ConsumerState<FilterListScreen> {
                         child: Padding(
                           padding: EdgeInsets.all(24),
                           child: Text(
-                            'Web で作ったフィルターを読み込んで、表示に当てています。'
-                            'フィルターの作成・変更は Web で行ってください。',
+                            'このサーバーに登録されているフィルターを読み込んで、'
+                            '表示に当てています。この画面ではまだ作成・変更できません。\n'
+                            'Web の設定の「単語フィルタ」は、まだ読み込んでいません。',
                             textAlign: TextAlign.center,
                           ),
                         ),
