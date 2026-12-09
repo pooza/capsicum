@@ -315,25 +315,63 @@ class MastodonAdapter extends DecentralizedBackendAdapter
   /// アカウントのフィルターを混ぜない）。
   List<AkkomaV1Filter> _clientFilters = const [];
 
+  /// このセッションでフィルターを読めたか (#1444)。
+  bool _clientFiltersLoaded = false;
+
+  /// フィルターの読み込みの最後の失敗（成功したら null）。⚠ backends からは Sentry を
+  /// 呼べないので、復元する側が拾って記録する（v2.17 のリリース前レビュー）。
+  Object? _clientFiltersError;
+  Object? get clientFiltersError => _clientFiltersError;
+
+  /// 自分の既定の公開範囲として `local` を受け取ったか（v2.17 のリリース前レビュー）。
+  ///
+  /// ⚠ `local` を返すのは Akkoma 系だけなので、NodeInfo の判別に失敗した起動でも
+  /// Akkoma 系と読める。⚠ これが無いと、判別に失敗した回は既定の「ローカルのみ」が
+  /// 落ちて**連合に出る**（投稿の既定の画面で保存すると、サーバーの既定まで公開に
+  /// 書き換わる）。
+  bool _sawLocalVisibility = false;
+
+  /// Akkoma 系か。⚠ 判定は [knownSoftwareName]（メモリ上・起動ごとに probe）と
+  /// [_sawLocalVisibility]。読めていなければ Mastodon として扱う。
+  bool get _isAkkoma =>
+      isAkkomaFamily(knownSoftwareName(host)) || _sawLocalVisibility;
+
   /// Akkoma のフィルターを読み直す (#1444)。⚠ 失敗しても投稿の表示は止めない
   /// （フィルターが効かないだけ・それまでと同じ）。
   Future<void> _loadClientFilters() async {
-    if (!isAkkomaFamily(knownSoftwareName(host))) return;
+    if (!_isAkkoma) return;
     try {
       final raw = await client.getV1Filters();
       _clientFilters = [for (final json in raw) ?parseAkkomaV1Filter(json)];
-    } catch (_) {
+      _clientFiltersLoaded = true;
+      _clientFiltersError = null;
+    } catch (e) {
       // 読めなければ前の値のまま。
+      _clientFiltersError = e;
     }
+  }
+
+  /// まだ読めていなければ、フィルターを読む (#1444)。
+  ///
+  /// ⚠⚠ **起動時の復元は、サーバーの判別（probe）が済んでから呼ぶこと**
+  /// （v2.17 のリリース前レビュー 🔴）。復元は [getMyself] と probe を並列に
+  /// 走らせるので、[getMyself] の中の読み込みは、たいてい判別より先に来て
+  /// Akkoma と分からずに抜ける。ログインのときは先に probe するので起きない。
+  Future<void> ensureClientFilters() async {
+    if (_clientFiltersLoaded) return;
+    await _loadClientFilters();
   }
 
   @override
   Future<User> getMyself() async {
     final account = await client.verifyCredentials();
     _learnAdminRoles(account);
+    final user = account.toCapsicum(host, adminRoleIds: _adminRoleIds);
+    if (user.defaultLocalOnly) _sawLocalVisibility = true;
     // ⚠ セッションの開始（と自分の取り直し）で読む。タイムラインより先に呼ばれる。
+    // ⚠ 起動時の復元では判別が間に合わないことがある → [ensureClientFilters]。
     await _loadClientFilters();
-    return account.toCapsicum(host, adminRoleIds: _adminRoleIds);
+    return user;
   }
 
   @override
@@ -399,7 +437,12 @@ class MastodonAdapter extends DecentralizedBackendAdapter
     final statuses = await client.getAccountStatuses(id, pinned: true);
     return _safeConvert(
       statuses,
-      (s) => s.toCapsicum(host, pinned: true),
+      (s) => s.toCapsicum(
+        host,
+        pinned: true,
+        adminRoleIds: _adminRoleIds,
+        clientFilters: _clientFilters,
+      ),
       (s) => s.id,
     ).results;
   }
@@ -409,7 +452,11 @@ class MastodonAdapter extends DecentralizedBackendAdapter
   @override
   Post? parseRepostedPost(Map<String, dynamic> json) {
     try {
-      return MastodonStatus.fromJson(json).toCapsicum(host);
+      return MastodonStatus.fromJson(json).toCapsicum(
+        host,
+        adminRoleIds: _adminRoleIds,
+        clientFilters: _clientFilters,
+      );
     } catch (_) {
       // 版差で形が違っても、サーバー側では再投稿は成功している。素通しして
       // streaming / リフレッシュに委ねる。
@@ -665,7 +712,11 @@ class MastodonAdapter extends DecentralizedBackendAdapter
           clientFilters: _clientFilters,
         ),
       ),
-      target.toCapsicum(host),
+      target.toCapsicum(
+        host,
+        adminRoleIds: _adminRoleIds,
+        clientFilters: _clientFilters,
+      ),
       ...ctx.descendants.map(
         (s) => s.toCapsicum(
           host,
@@ -2086,7 +2137,7 @@ class MastodonAdapter extends DecentralizedBackendAdapter
     // 対応するストリームが無いタブ (DM / チャンネル) では
     // 接続そのものを作らない。'user' へ落とすと別の TL を隠れ購読する (#793)。
     // ⚠ Akkoma は張れない購読がある（複数タグ・リモートのみ・#1441）。
-    final akkoma = isAkkomaFamily(knownSoftwareName(host));
+    final akkoma = _isAkkoma;
     if (!mastodonCanStream(tab, akkoma: akkoma)) return const Stream.empty();
     final token = client.accessToken;
     if (token == null) return const Stream.empty();
@@ -2201,7 +2252,7 @@ class MastodonAdapter extends DecentralizedBackendAdapter
     Object? firstError;
     StackTrace? firstStack;
     // ⚠ Akkoma は削除の口が無く（404）、update_credentials に空文字で消す (#1447)。
-    final akkoma = isAkkomaFamily(knownSoftwareName(host));
+    final akkoma = _isAkkoma;
     if (akkoma && (removeAvatar || removeHeader)) {
       try {
         account = await client.resetAkkomaProfileImage(
@@ -2265,7 +2316,7 @@ class MastodonAdapter extends DecentralizedBackendAdapter
   /// 断る。⚠ 判定は NodeInfo の名前（セッションの復元で全アカウントの host を
   /// probe する）で、読めていなければ Mastodon として扱う（出さない側）。
   @override
-  bool get supportsLocalOnlyPosts => isAkkomaFamily(knownSoftwareName(host));
+  bool get supportsLocalOnlyPosts => _isAkkoma;
 
   /// Akkoma の `local` は公開とだけ組み合わさる（フォロワーのみ・DM には無い）。
   @override
@@ -2281,11 +2332,11 @@ class MastodonAdapter extends DecentralizedBackendAdapter
 
   /// ⚠ Akkoma は保存しない (#1443)。
   @override
-  bool get supportsDefaultSensitive => !isAkkomaFamily(knownSoftwareName(host));
+  bool get supportsDefaultSensitive => !_isAkkoma;
 
   /// ⚠ Akkoma は持たない (#1443)。
   @override
-  bool get supportsDefaultLanguage => !isAkkomaFamily(knownSoftwareName(host));
+  bool get supportsDefaultLanguage => !_isAkkoma;
 
   @override
   Future<User> updatePostingDefaults({

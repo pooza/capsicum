@@ -197,6 +197,121 @@ void main() {
       FilterAction.warn,
     );
   });
+
+  // ⚠⚠ v2.17 のリリース前レビュー 🔴: 起動時の復元は getMyself と判別（probe）を
+  // 並列に走らせる。getMyself が先に返ると Akkoma と分からずに読み込みを抜け、
+  // その起動のあいだフィルターが効かなかった。
+  group('判別より先に自分を読んだとき（起動時の復元）', () {
+    Map<String, Object> routes() => {
+      '/api/v1/accounts/verify_credentials': _status('')['account'],
+      '/api/v1/filters': [
+        {
+          'id': '1',
+          'phrase': 'ネタバレ',
+          'context': ['home', 'thread'],
+          'whole_word': false,
+          'irreversible': false,
+        },
+      ],
+      '/api/v1/statuses/1': _status('<p>ネタバレ注意</p>'),
+      '/api/v1/statuses/1/context': {'ancestors': [], 'descendants': []},
+      '/api/v1/accounts/1/statuses': [_status('<p>ネタバレ注意</p>')],
+    };
+
+    test('前提: 判別の前の getMyself では読まない', () async {
+      final adapter = await MastodonAdapter.create('akkoma-race-a.example');
+      adapter.client.dio.httpClientAdapter = _Routes(routes());
+      await adapter.getMyself();
+      final post = await adapter.getPostById('1');
+      expect(post.filterVerdictFor(FilterContext.home), isNull);
+    });
+
+    test('⚠⚠ 判別のあとの ensureClientFilters で読み、投稿に当てる', () async {
+      const host = 'akkoma-race-b.example';
+      final adapter = await MastodonAdapter.create(host);
+      adapter.client.dio.httpClientAdapter = _Routes(routes());
+      await adapter.getMyself();
+      await _remember(host, 'akkoma');
+      await adapter.ensureClientFilters();
+      expect(adapter.clientFiltersError, isNull);
+      final post = await adapter.getPostById('1');
+      expect(
+        post.filterVerdictFor(FilterContext.home)?.action,
+        FilterAction.warn,
+      );
+    });
+
+    test('読み込みに失敗したら、呼ぶ側が記録できるよう例外を残す', () async {
+      const host = 'akkoma-race-c.example';
+      await _remember(host, 'akkoma');
+      final adapter = await MastodonAdapter.create(host);
+      final r = routes()..remove('/api/v1/filters');
+      adapter.client.dio.httpClientAdapter = _Routes(r);
+      await adapter.ensureClientFilters();
+      expect(adapter.clientFiltersError, isNotNull);
+    });
+  });
+
+  // ⚠ Codex P2 / 規約の観点: 変換で clientFilters の渡し漏れがあった。
+  test('⚠ スレッドの対象・ピン留めの投稿にもフィルターを当てる', () async {
+    const host = 'akkoma-filters-paths.example';
+    await _remember(host, 'akkoma');
+    final adapter = await MastodonAdapter.create(host);
+    adapter.client.dio.httpClientAdapter = _Routes({
+      '/api/v1/accounts/verify_credentials': _status('')['account'],
+      '/api/v1/filters': [
+        {
+          'id': '1',
+          'phrase': 'ネタバレ',
+          'context': ['home', 'thread', 'account'],
+          'whole_word': false,
+          'irreversible': false,
+        },
+      ],
+      '/api/v1/statuses/1': _status('<p>ネタバレ注意</p>'),
+      '/api/v1/statuses/1/context': {'ancestors': [], 'descendants': []},
+      '/api/v1/accounts/1/statuses': [_status('<p>ネタバレ注意</p>')],
+    });
+    await adapter.getMyself();
+
+    final thread = await adapter.getThread('1');
+    expect(thread.single.filterVerdictFor(FilterContext.thread), isNotNull);
+
+    final pinned = await adapter.getPinnedPosts('1');
+    expect(pinned.single.filterVerdictFor(FilterContext.account), isNotNull);
+
+    final reposted = adapter.parseRepostedPost(_status('<p>ネタバレ注意</p>'));
+    expect(reposted!.filterVerdictFor(FilterContext.home), isNotNull);
+  });
+
+  // ⚠⚠ v2.17 のリリース前レビュー: 判別に失敗した起動でも、既定の `local` を
+  // 受け取ったら Akkoma 系と読む（落とすと既定の「ローカルのみ」が連合に出る）。
+  group('既定の公開範囲 local で Akkoma 系と読む', () {
+    Map<String, dynamic> me(String privacy) => {
+      ...(_status('')['account'] as Map<String, dynamic>),
+      'source': {'privacy': privacy, 'note': '', 'fields': []},
+    };
+
+    test('⚠⚠ 判別できていなくても、既定が local ならローカルのみを送れる', () async {
+      final adapter = await MastodonAdapter.create('akkoma-undetected.example');
+      adapter.client.dio.httpClientAdapter = _Routes({
+        '/api/v1/accounts/verify_credentials': me('local'),
+      });
+      expect(adapter.supportsLocalOnlyPosts, isFalse, reason: '前提');
+      final user = await adapter.getMyself();
+      expect(user.defaultLocalOnly, isTrue);
+      expect(adapter.supportsLocalOnlyPosts, isTrue);
+    });
+
+    test('既定が public なら、判別できていない host を Akkoma と読まない', () async {
+      final adapter = await MastodonAdapter.create('mastodon-plain.example');
+      adapter.client.dio.httpClientAdapter = _Routes({
+        '/api/v1/accounts/verify_credentials': me('public'),
+      });
+      await adapter.getMyself();
+      expect(adapter.supportsLocalOnlyPosts, isFalse);
+    });
+  });
 }
 
 class _Routes implements HttpClientAdapter {

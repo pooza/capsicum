@@ -149,6 +149,14 @@ Future<InstanceProbe?> _probeViaNodeInfo(Dio dio, String host) async {
   } on DioException {
     // 到達不能 / NodeInfo 未提供。フォールバックに委ねる。
     return null;
+  } on FormatException {
+    // ⚠ 200 で JSON でないもの（メンテナンス画面の HTML など）。ここで止めると
+    // フォールバックの `/api/v1/instance` まで届かず、Akkoma と覚えられない
+    // （v2.17 のリリース前レビュー）。
+    return null;
+  } on TypeError {
+    // 形が違う（`links` / `href` / `software` が想定の型でない）。同上。
+    return null;
   }
 }
 

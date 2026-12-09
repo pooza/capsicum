@@ -201,6 +201,51 @@ void main() {
       },
     );
 
+    // ⚠⚠ v2.17 のリリース前レビュー: NodeInfo が 200 で JSON でないもの・形の
+    // 違うものを返すと、例外が probeInstance の外まで抜けて上の代わりの判別まで
+    // 届かなかった。
+    for (final (name, body) in [
+      ('200 で HTML（メンテナンス画面など）', '<html><body>メンテナンス中</body></html>'),
+      (
+        'links の中身が想定の型でない',
+        {
+          'links': [
+            {
+              'rel': 'http://nodeinfo.diaspora.software/ns/schema/2.0',
+              'href': 1,
+            },
+          ],
+        },
+      ),
+    ]) {
+      test('⚠ NodeInfo が $name でも、/api/v1/instance の版から Akkoma を覚える', () async {
+        final host = 'akkoma-broken-nodeinfo-${name.hashCode}.example';
+        final nodeInfo = 'https://$host/.well-known/nodeinfo';
+        final meta = 'https://$host/api/meta';
+        final instance = 'https://$host/api/v1/instance';
+        when(
+          () => dio.get<dynamic>(nodeInfo),
+        ).thenAnswer((_) async => _resp(nodeInfo, 200, body));
+        when(() => dio.post<dynamic>(meta, data: any(named: 'data'))).thenThrow(
+          _err(
+            meta,
+            type: DioExceptionType.badResponse,
+            response: _resp(meta, 404, null),
+          ),
+        );
+        when(() => dio.get<dynamic>(instance)).thenAnswer(
+          (_) async => _resp(instance, 200, {
+            'version': '2.7.2 (compatible; Akkoma 3.15.2)',
+          }),
+        );
+
+        final result = await probeInstance(dio, host);
+
+        expect(result!.type, BackendType.mastodon);
+        expect(knownSoftwareName(host), 'akkoma');
+      });
+    }
+
     test('Mastodon の版では覚えない', () async {
       // 上の 'Misskey 非該当時は…' と同じ経路（版は 4.3.1）。
       _stubNodeInfoMissing(dio);

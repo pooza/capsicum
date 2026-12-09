@@ -77,7 +77,7 @@ class _PostingDefaultsScreenState extends ConsumerState<PostingDefaultsScreen> {
     _scope = scope != null && _scopes.contains(scope)
         ? scope
         : PostScope.public;
-    _localOnly = (user?.defaultLocalOnly ?? false) && canPostLocalOnly(adapter);
+    _localOnly = accountDefaultScope(user, adapter).localOnly;
     _sensitive = user?.defaultSensitive ?? false;
     _language = user?.defaultLanguage ?? _noLanguage;
     // ⚠ 引用の許可は、サーバーが返したときだけ出す（4.5 より前は無い）。
