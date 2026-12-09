@@ -572,7 +572,7 @@ class _ComposeScreenState extends ConsumerState<ComposeScreen>
       fallback: _scope,
     );
     _scope = defaults.scope;
-    if (defaults.localOnly) _localOnly = true;
+    _localOnly = defaults.localOnly;
     // ⚠ **知らない値は無視する。**上流が増やした policy を素通しで入れると、
     // メニューに無い値が選択済みとして残る（再編集の引き継ぎと同じ守り）。
     final quotePolicy = user.defaultQuotePolicy;
