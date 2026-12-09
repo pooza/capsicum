@@ -748,6 +748,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
         SnackBar(
           content: Text(info.message),
           duration: const Duration(seconds: 8),
+          // ⚠ action 付きの SnackBar は、Flutter の既定では時間で消えない
+          // （`persist ?? action != null`）。控えめな知らせなので 8 秒で消す。
+          persist: false,
           action: SnackBarAction(
             label: info.actionLabel,
             // 開けなかったら知らせる（#1267 の決まり・押して無反応にしない）。

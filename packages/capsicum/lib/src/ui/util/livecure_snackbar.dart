@@ -29,6 +29,9 @@ void maybeShowHideLivecureSnackBar(
     SnackBar(
       content: const Text('投稿しました（現在 #実況 を非表示中のため、タイムラインには表示されません）'),
       duration: const Duration(seconds: 8),
+      // ⚠ action 付きの SnackBar は、Flutter の既定では時間で消えない
+      // （`persist ?? action != null`）。8 秒で消すために明示する。
+      persist: false,
       action: SnackBarAction(
         label: '表示する',
         onPressed: () => notifier.setHidden(false),
