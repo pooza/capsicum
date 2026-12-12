@@ -163,7 +163,7 @@ class ScheduledPostsScreen extends ConsumerWidget {
 
     // Mastodon + mulukhiya: use tag editing API
     // Misskey: update draft text directly
-    final isMastodon = adapter is! ReactionSupport;
+    final isMastodon = adapter is! MisskeyFamily;
     final canEditViaMulukhiya = isMastodon && mulukhiya != null;
     final canEditViaMisskey = !isMastodon;
 

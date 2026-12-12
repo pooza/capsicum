@@ -242,9 +242,9 @@ bool redefinesQuoteApprovalLabels(String masked) =>
 
 /// `postScopeLabel` が Misskey 側の表を引くための最小の器。
 ///
-/// ⚠ `isMisskeyAdapter` は `adapter is ReactionSupport` で見るので、
-/// **`BackendAdapter` かつ `ReactionSupport`** であれば実サーバーは要らない。
-class _MisskeyLike implements BackendAdapter, ReactionSupport {
+/// ⚠ `isMisskeyAdapter` は `adapter is MisskeyFamily` で見るので（#1449）、
+/// **`BackendAdapter` かつ `MisskeyFamily`** であれば実サーバーは要らない。
+class _MisskeyLike implements BackendAdapter, MisskeyFamily, ReactionSupport {
   @override
   dynamic noSuchMethod(Invocation invocation) =>
       throw UnimplementedError('${invocation.memberName} は呼ばれない想定');

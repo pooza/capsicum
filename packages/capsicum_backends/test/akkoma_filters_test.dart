@@ -40,6 +40,13 @@ List<FilterMatch> _matches(
   now: _now,
 );
 
+/// ログインしている自分。⚠ 投稿の作者（id 1）と別の id にする。同じだと自分の
+/// 投稿になり、フィルターが当たらない（#1463）。
+Map<String, dynamic> _me() => {
+  ...(_status('')['account'] as Map<String, dynamic>),
+  'id': '99',
+};
+
 Map<String, dynamic> _status(String content, {Map<String, dynamic>? reblog}) =>
     {
       'id': '1',
@@ -96,6 +103,9 @@ void main() {
 
     test('タグと文字参照を落としてから照らす・CW も見る', () {
       expect(_matches('<p>a &amp; b</p>', [_filter('a & b')]), hasLength(1));
+      // #1461: 数値参照と &nbsp; も戻す。
+      expect(_matches('<p>&#12493;タ</p>', [_filter('ネタ')]), hasLength(1));
+      expect(_matches('<p>a&nbsp;b</p>', [_filter('a b')]), hasLength(1));
       expect(
         _matches('<p>本文</p>', [_filter('ネタバレ')], cw: 'ネタバレあり'),
         hasLength(1),
@@ -177,7 +187,7 @@ void main() {
     await _remember('akkoma-filters.example', 'akkoma');
     final adapter = await MastodonAdapter.create('akkoma-filters.example');
     adapter.client.dio.httpClientAdapter = _Routes({
-      '/api/v1/accounts/verify_credentials': _status('')['account'],
+      '/api/v1/accounts/verify_credentials': _me(),
       '/api/v1/filters': [
         {
           'id': '1',
@@ -203,7 +213,7 @@ void main() {
   // その起動のあいだフィルターが効かなかった。
   group('判別より先に自分を読んだとき（起動時の復元）', () {
     Map<String, Object> routes() => {
-      '/api/v1/accounts/verify_credentials': _status('')['account'],
+      '/api/v1/accounts/verify_credentials': _me(),
       '/api/v1/filters': [
         {
           'id': '1',
@@ -258,7 +268,7 @@ void main() {
     await _remember(host, 'akkoma');
     final adapter = await MastodonAdapter.create(host);
     adapter.client.dio.httpClientAdapter = _Routes({
-      '/api/v1/accounts/verify_credentials': _status('')['account'],
+      '/api/v1/accounts/verify_credentials': _me(),
       '/api/v1/filters': [
         {
           'id': '1',
@@ -310,6 +320,161 @@ void main() {
       });
       await adapter.getMyself();
       expect(adapter.supportsLocalOnlyPosts, isFalse);
+    });
+  });
+
+  // #1462: akkoma-fe の設定の「単語フィルタ」（`muteWords`）も読んで当てる。
+  group('単語フィルタ（#1462）', () {
+    List<AkkomaV1Filter> words(List<Object?> list, {bool hide = false}) =>
+        parseAkkomaMuteWords({
+          'settings': {'muteWords': list, 'hideFilteredStatuses': hide},
+          'version': 1,
+        });
+
+    List<FilterMatch> match(
+      String html,
+      List<AkkomaV1Filter> filters, {
+      String? cw,
+      List<String> descriptions = const [],
+    }) => akkomaFilterMatches(
+      content: html,
+      spoilerText: cw,
+      descriptions: descriptions,
+      filters: filters,
+      now: _now,
+    );
+
+    test('形が違えば空（API の約束が無いので黙って何もしない）', () {
+      expect(parseAkkomaMuteWords(null), isEmpty);
+      expect(parseAkkomaMuteWords({'settings': 'x'}), isEmpty);
+      expect(
+        parseAkkomaMuteWords({
+          'settings': {'muteWords': 'ネタバレ'},
+        }),
+        isEmpty,
+      );
+      expect(words(['', '  ', 3, null]), isEmpty);
+    });
+
+    test('部分一致・大文字小文字を区別しない', () {
+      final m = match('<p>今日のSPOILERです</p>', words(['spoiler']));
+      expect(m.single.action, FilterAction.warn);
+      expect(m.single.title, akkomaMuteWordTitle, reason: '⚠ 当たった語は見せない');
+      expect(m.single.contexts, isNull, reason: '適用先の区別なし');
+    });
+
+    test('CW と画像の説明文も照らす', () {
+      expect(match('<p>本文</p>', words(['ネタ']), cw: 'ネタバレ'), hasLength(1));
+      expect(
+        match('<p>本文</p>', words(['ネタ']), descriptions: ['ネタの画像']),
+        hasLength(1),
+      );
+      expect(match('<p>本文</p>', words(['ネタ'])), isEmpty, reason: '対照群');
+    });
+
+    test('`/…/` は正規表現として読む（大文字小文字を区別しない）', () {
+      expect(match('<p>第12話</p>', words([r'/第\d+話/'])), hasLength(1));
+      expect(match('<p>ABC</p>', words(['/abc/'])), hasLength(1));
+      expect(match('<p>第話</p>', words([r'/第\d+話/'])), isEmpty);
+    });
+
+    test('⚠ 読めない正規表現は当てない（落ちない）', () {
+      expect(match('<p>(</p>', words(['/(/'])), isEmpty);
+    });
+
+    test('hideFilteredStatuses なら落とす', () {
+      expect(
+        match('<p>ネタバレ</p>', words(['ネタ'], hide: true)).single.action,
+        FilterAction.hide,
+      );
+    });
+
+    test('いくつ当たっても 1 件にまとめる', () {
+      expect(match('<p>ネタバレ注意</p>', words(['ネタ', '注意'])), hasLength(1));
+    });
+
+    test('v1 のフィルターと並べて当てる', () {
+      final m = match('<p>ネタバレ注意</p>', [
+        _filter('注意'),
+        ...words(['ネタ']),
+      ]);
+      expect(m.map((e) => e.title), ['注意', akkomaMuteWordTitle]);
+    });
+
+    group('adapter が読む', () {
+      Map<String, Object> routes(Map<String, Object> extra) => {
+        '/api/v1/accounts/verify_credentials': _me(),
+        '/api/v1/filters': <Object>[],
+        '/api/v1/statuses/1': _status('<p>ネタバレ注意</p>'),
+        ...extra,
+      };
+      Map<String, Object> profile(List<String> muteWords) => {
+        'settings': {'muteWords': muteWords},
+        'version': 3,
+      };
+
+      Future<MastodonAdapter> adapterWith(
+        String host,
+        Map<String, Object> extra,
+      ) async {
+        await _remember(host, 'akkoma');
+        final adapter = await MastodonAdapter.create(host);
+        adapter.client.dio.httpClientAdapter = _Routes(routes(extra));
+        await adapter.getMyself();
+        return adapter;
+      }
+
+      test('⚠⚠ default のプロファイルの語を投稿に当てる', () async {
+        final adapter = await adapterWith('akkoma-mute1.example', {
+          '/api/v1/akkoma/frontend_settings/pleroma-fe/default': profile([
+            'ネタ',
+          ]),
+        });
+        final post = await adapter.getPostById('1');
+        expect(
+          post.filterVerdictFor(FilterContext.home)?.action,
+          FilterAction.warn,
+        );
+        expect(adapter.akkomaMuteWordCount, 1);
+        expect(adapter.appliesClientFilters, isTrue);
+      });
+
+      test('default が無く、プロファイルが 1 つだけならそれを読む', () async {
+        final adapter = await adapterWith('akkoma-mute2.example', {
+          '/api/v1/akkoma/frontend_settings/pleroma-fe': [
+            {'name': 'phone', 'version': 1},
+          ],
+          '/api/v1/akkoma/frontend_settings/pleroma-fe/phone': profile(['ネタ']),
+        });
+        expect(adapter.akkomaMuteWordCount, 1);
+      });
+
+      test('⚠ default が無く、プロファイルが複数あれば読まない', () async {
+        final adapter = await adapterWith('akkoma-mute3.example', {
+          '/api/v1/akkoma/frontend_settings/pleroma-fe': [
+            {'name': 'phone', 'version': 1},
+            {'name': 'pc', 'version': 1},
+          ],
+          '/api/v1/akkoma/frontend_settings/pleroma-fe/phone': profile(['ネタ']),
+        });
+        expect(adapter.akkomaMuteWordCount, 0);
+        final post = await adapter.getPostById('1');
+        expect(post.filterVerdictFor(FilterContext.home), isNull);
+      });
+
+      test('本家 Mastodon では読まない（当てていない扱い）', () async {
+        final adapter = await MastodonAdapter.create('mastodon-mute.example');
+        adapter.client.dio.httpClientAdapter = _Routes(
+          routes({
+            '/api/v1/akkoma/frontend_settings/pleroma-fe/default': profile([
+              'ネタ',
+            ]),
+          }),
+        );
+        await adapter.getMyself();
+        expect(adapter.akkomaMuteWordCount, 0);
+        expect(adapter.appliesClientFilters, isFalse);
+      });
     });
   });
 }

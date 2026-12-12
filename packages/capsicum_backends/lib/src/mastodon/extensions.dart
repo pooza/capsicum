@@ -51,6 +51,62 @@ bool akkomaCountHidden({
   required String list,
 }) => count == 0 && pleroma?['${list}_count'] == true && pleroma?[list] == true;
 
+/// Akkoma の絵文字リアクション（`pleroma.emoji_reactions`）を読んだもの (#1449)。
+class AkkomaReactions {
+  /// キー → 数。キーはカスタム絵文字なら `:code:`（他サーバーのものは
+  /// `:code@host:`）、Unicode の絵文字ならそのまま（Misskey の `reactions` と同じ形
+  /// にして、リアクションのチップをそのまま使う）。
+  final Map<String, int> counts;
+
+  /// 自分が付けたもののキー（⚠ Akkoma は複数付けられる）。
+  final Set<String> mine;
+
+  /// `code`（`code@host`）→ 画像の URL。
+  final Map<String, String> emojis;
+
+  const AkkomaReactions({
+    this.counts = const {},
+    this.mine = const {},
+    this.emojis = const {},
+  });
+}
+
+/// `pleroma.emoji_reactions`（`[{name, count, me, url, account_ids}]`）を読む
+/// (#1449)。⚠ 形の違う 1 件は読み捨てる。本家の Mastodon（`pleroma` が無い）は空。
+///
+/// ⚠ `name` は、他サーバーのカスタム絵文字なら `code@host`（`EmojiReactionView`）。
+/// 送るときは `:code@host:` をそのまま返せば、Akkoma が同じ絵文字を探す
+/// （`remote_custom_emoji_react`）。
+AkkomaReactions akkomaReactions(Map<String, dynamic>? pleroma) {
+  final list = pleroma?['emoji_reactions'];
+  if (list is! List) return const AkkomaReactions();
+  final counts = <String, int>{};
+  final mine = <String>{};
+  final emojis = <String, String>{};
+  for (final r in list) {
+    if (r is! Map<String, dynamic>) continue;
+    final name = r['name'];
+    final count = r['count'];
+    if (name is! String || name.isEmpty || count is! int || count <= 0) {
+      continue;
+    }
+    final url = r['url'];
+    final custom = url is String && url.isNotEmpty;
+    final key = custom ? ':$name:' : name;
+    counts[key] = count;
+    if (r['me'] == true) mine.add(key);
+    if (custom) emojis[name] = url;
+  }
+  return AkkomaReactions(counts: counts, mine: mine, emojis: emojis);
+}
+
+/// チップのキー（`:code:` / `:code@host:` / Unicode の絵文字）を、Akkoma の
+/// `emoji_reactions` の `name` に戻す (#1449)。
+String akkomaReactionName(String key) =>
+    key.length > 2 && key.startsWith(':') && key.endsWith(':')
+    ? key.substring(1, key.length - 1)
+    : key;
+
 /// 投稿の会話をミュートしているか (#1442)。
 ///
 /// ⚠⚠ **Akkoma の `muted` は「会話のミュート」または「投稿者のミュート」。**
@@ -233,25 +289,41 @@ extension CapsicumMastodonStatusExtension on MastodonStatus {
     bool pinned = false,
     Set<String> adminRoleIds = const {},
     List<AkkomaV1Filter> clientFilters = const [],
+    // ⚠ 省略できるのはテストのため。lib の呼び出しは全部渡している（#1463 で
+    // いったん必須にして、解析のエラーで洗い出した）。
+    String? selfAccountId,
     DateTime? now,
   }) {
     // ⚠ Akkoma はサーバーがフィルターを当てないので、端末で本文と照らす (#1444)。
     // ブーストの外側は本文が空なので、中身で照らす（一覧から落とす判定は外側を見る）。
     final shown = reblog ?? this;
-    final filterMatches = [
-      ..._parseFilterMatches(filtered),
-      ...akkomaFilterMatches(
-        content: shown.content,
-        spoilerText: shown.spoilerText,
-        filters: clientFilters,
-        now: now ?? DateTime.now(),
-      ),
-    ];
+    // ⚠ 自分の投稿にはフィルターを当てない (#1463)。サーバーは自分の投稿にも
+    // `filtered` を返すが、Mastodon の Web は作者が自分なら当てない
+    // （`accountReblog || accountBase` ＝ ブーストなら中身の作者で見る）。
+    // akkoma-fe も自分の投稿は隠さない。⚠ ブーストの外側が自分で中身が他人なら
+    // 当てる（中身で判断する）。
+    final ownPost = selfAccountId != null && shown.account.id == selfAccountId;
+    final filterMatches = ownPost
+        ? const <FilterMatch>[]
+        : [
+            ..._parseFilterMatches(filtered),
+            ...akkomaFilterMatches(
+              content: shown.content,
+              spoilerText: shown.spoilerText,
+              // 単語フィルタ（#1462）は画像の説明文も照らす（akkoma-fe と同じ）。
+              descriptions: [
+                for (final a in shown.mediaAttachments) ?a.description,
+              ],
+              filters: clientFilters,
+              now: now ?? DateTime.now(),
+            ),
+          ];
     final quoteResult = _parseQuoteResult(
       quote,
       localHost,
       adminRoleIds: adminRoleIds,
     );
+    final reactions = akkomaReactions(pleroma);
     return Post(
       id: id,
       postedAt: createdAt,
@@ -270,11 +342,17 @@ extension CapsicumMastodonStatusExtension on MastodonStatus {
       bookmarked: bookmarked ?? false,
       threadMuted: mastodonThreadMuted(muted: muted, pleroma: pleroma),
       sensitive: sensitive ?? false,
+      // Akkoma の絵文字リアクション (#1449)。
+      reactions: reactions.counts,
+      myReaction: reactions.mine.firstOrNull,
+      myReactions: reactions.mine,
+      reactionEmojis: reactions.emojis,
       inReplyToId: inReplyToId,
       reblog: reblog?.toCapsicum(
         localHost,
         adminRoleIds: adminRoleIds,
         clientFilters: clientFilters,
+        selfAccountId: selfAccountId,
         now: now,
       ),
       quote: quoteResult?.post,
@@ -553,6 +631,14 @@ const mastodonNotificationTypeMap = <String, NotificationType>{
   'quote': NotificationType.quote,
   'quoted_update': NotificationType.quotedUpdate,
   'annual_report': NotificationType.annualReport,
+  // Akkoma の絵文字リアクション (#1449)。⚠ 本家の Mastodon には無い種別なので、
+  // 絞り込みの候補からは Akkoma のときだけ出す（adapter の
+  // `filterableNotificationTypes`）。`supported_types[]` / `types[]` に載っても、
+  // 本家は知らない名前を読み捨てる。
+  'pleroma:emoji_reaction': NotificationType.reaction,
+  // Akkoma の引っ越し (#1449)。⚠ リアクションと同じく、絞り込みの候補は Akkoma
+  // のときだけ。
+  'move': NotificationType.move,
   // ⚠⚠ **`admin.sign_up` / `admin.report` はここに入れない (#1177)。**
   //
   // この表は `supported_types[]` の正本でもある（#1042）。**載せると「capsicum が
@@ -603,6 +689,7 @@ extension CapsicumMastodonNotificationExtension on MastodonNotification {
     String localHost, {
     Set<String> adminRoleIds = const {},
     List<AkkomaV1Filter> clientFilters = const [],
+    String? selfAccountId,
   }) {
     return Notification(
       id: id,
@@ -615,12 +702,16 @@ extension CapsicumMastodonNotificationExtension on MastodonNotification {
         localHost,
         adminRoleIds: adminRoleIds,
         clientFilters: clientFilters,
+        selfAccountId: selfAccountId,
       ),
       collection: collection?.toCapsicum(),
       severance: event?.toCapsicum(),
       moderationWarning: moderationWarning?.toCapsicum(),
       fallbackTitle: fallback?.title,
       fallbackBody: fallback?.summary,
+      reaction: emoji,
+      reactionUrl: emojiUrl,
+      moveTarget: target?.toCapsicum(localHost, adminRoleIds: adminRoleIds),
     );
   }
 }
@@ -637,6 +728,7 @@ extension CapsicumMastodonNotificationGroupExtension
     required Map<String, MastodonAccount> accounts,
     required Map<String, MastodonStatus> statuses,
     Set<String> adminRoleIds = const {},
+    String? selfAccountId,
   }) {
     // ⚠⚠ **v2 のグループに `created_at` は無い。**時刻はこれだけなので、
     // 無ければこのグループは並べ替えも相対時刻も出せない。`_safeConvert` に
@@ -672,6 +764,7 @@ extension CapsicumMastodonNotificationGroupExtension
       post: statuses[statusId]?.toCapsicum(
         localHost,
         adminRoleIds: adminRoleIds,
+        selfAccountId: selfAccountId,
       ),
       collection: collection?.toCapsicum(),
       severance: event?.toCapsicum(),

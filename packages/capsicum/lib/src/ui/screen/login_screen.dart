@@ -178,6 +178,19 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
 
   bool get _isMastodon => widget.backendType == BackendType.mastodon;
 
+  /// Akkoma のサーバーで、このサーバーのアカウントを既に持っているか (#1464)。
+  ///
+  /// ⚠ 種別はセッションの復元で読んだもの（[knownSoftwareName]）。アカウントが
+  /// あれば読めているはず。⚠ `ref` を読むので、往復の前（`_login` の入口）と
+  /// `build` でだけ呼ぶ（#955）。
+  bool get _akkomaHostWithAccount =>
+      _isMastodon &&
+      isAkkomaFamily(knownSoftwareName(widget.host)) &&
+      ref
+          .read(accountManagerProvider)
+          .accounts
+          .any((a) => a.key.host == widget.host);
+
   // 認可完了後の保存に使う provider は initState で掴んでおく (#930)。
   //
   // `ConsumerState.ref` の getter は `context`（＝ `_element!`）を経由するため、
@@ -639,7 +652,18 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
       // isRetry=true は #620 silent recovery で cache を破棄した直後の経路。
       // ここで再び cache を読むと無限ループになるので skip して fresh
       // registration を強制する。
-      if (adapter is MastodonAdapter && !isRetry) {
+      // ⚠ Akkoma で、このサーバーのアカウントを既に持っているときは使い回さない
+      // (#1464)。Akkoma の `/oauth/authorize` は、ブラウザのセッションに利用者が
+      // 残っていて、**同じ client_id** の既存のトークンがあると、欄も許可画面も
+      // 出さずに黙って再発行する（`maybe_reuse_token`）。⚠ akkoma-fe の
+      // ログアウトはセッションのトークンしか消さず、利用者は残る。新しい
+      // client_id なら既存のトークンが無いので、ブラウザでログアウトしてあれば
+      // ログインの欄が出る。
+      final reuseBlocked = _akkomaHostWithAccount;
+      if (reuseBlocked) {
+        _logLoginStep('client_creds.skip_akkoma_second_account');
+      }
+      if (adapter is MastodonAdapter && !isRetry && !reuseBlocked) {
         final accounts = ref.read(accountManagerProvider).accounts;
         final existing = accounts
             .where((a) => a.key.host == widget.host && a.clientSecret != null)
@@ -1610,6 +1634,19 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
             // ⚠ この文はブラウザへ移った瞬間に見えなくなるので、**これだけに
             // 頼らない**。打ち切りの瞬間に通知でも案内する
             // （`OAuthKeepAliveService.postReturnHint`）。
+            // ⚠ Akkoma は、ブラウザでログインしているアカウントで欄を出さずに
+            // 入る (#1464)。システムブラウザを使う端末（デスクトップ・Android）
+            // では、別のアカウントを足す前にブラウザでログアウトしてもらう。
+            if (_useLocalhostCallback && _akkomaHostWithAccount) ...[
+              const SizedBox(height: 16),
+              Text(
+                'Akkoma では、ブラウザでログインしているアカウントで、そのまま'
+                '入ります。別のアカウントを追加するときは、先にブラウザで'
+                ' ${widget.host} からログアウトしてください。',
+                style: Theme.of(context).textTheme.bodySmall,
+                textAlign: TextAlign.center,
+              ),
+            ],
             if (OAuthKeepAlive.isSupported && !_isLoggingIn) ...[
               const SizedBox(height: 16),
               Text(

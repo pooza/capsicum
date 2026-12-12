@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:capsicum/src/service/store_update_checker.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -270,6 +272,26 @@ void main() {
       expect(sent, isEmpty);
     });
 
+    test('#1461 Dart 側の timeout / PlatformException も送る', () {
+      StoreUpdateChecker.reportWindowsDartFailure(TimeoutException('x'));
+      StoreUpdateChecker.reportWindowsDartFailure(PlatformException(code: 'e'));
+      expect(sent, [('dart_timeout', 0), ('platform_exception', 0)]);
+    });
+
+    test('⚠ Dart 側でも、口が無い（MissingPlugin）は送らない', () async {
+      StoreUpdateChecker.platformOverride = TargetPlatform.windows;
+      answer(windows, (_) async => throw MissingPluginException());
+      expect(await StoreUpdateChecker.check(), isNull);
+      expect(sent, isEmpty);
+    });
+
+    test('Windows で PlatformException が来たら check から送る', () async {
+      StoreUpdateChecker.platformOverride = TargetPlatform.windows;
+      answer(windows, (_) async => throw PlatformException(code: 'boom'));
+      expect(await StoreUpdateChecker.check(), isNull);
+      expect(sent, [('platform_exception', 0)]);
+    });
+
     test('⚠ debug ビルドでは送らない', () async {
       StoreUpdateChecker.isReleaseBuild = () => false;
       StoreUpdateChecker.platformOverride = TargetPlatform.windows;
@@ -298,6 +320,23 @@ void main() {
       );
       await StoreUpdateChecker.check();
       expect(sent, isEmpty);
+    });
+  });
+
+  // #1461: 設定の説明は 1 か所で組む。名前が無いときに「null に…」と出さない。
+  group('settingSubtitle', () {
+    test('ストアの名前を入れる', () {
+      StoreUpdateChecker.platformOverride = TargetPlatform.android;
+      expect(
+        StoreUpdateChecker.settingSubtitle,
+        'Google Play に新しいバージョンがあれば通知します',
+      );
+    });
+
+    test('⚠ 名前が無いビルドでも null と出さない', () {
+      StoreUpdateChecker.platformOverride = TargetPlatform.linux;
+      expect(StoreUpdateChecker.storeName, isNull, reason: '前提');
+      expect(StoreUpdateChecker.settingSubtitle, isNot(contains('null')));
     });
   });
 }

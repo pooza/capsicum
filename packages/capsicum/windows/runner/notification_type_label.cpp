@@ -64,7 +64,7 @@ std::string NotificationTypeDisplayLabel(const std::string& type,
   if (type == "follow_request" || type == "receiveFollowRequest") {
     return kFollowRequest;
   }
-  if (type == "reaction") {
+  if (type == "reaction" || type == "pleroma:emoji_reaction") {
     return kReaction;
   }
   if (type == "poll" || type == "pollEnded") {

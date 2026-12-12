@@ -24,10 +24,15 @@ class MastodonNotificationStreaming extends NotificationStreamingBase {
     super.onReconnectExhausted,
     super.onConnectionEvent,
     this.clientFilters,
+    this.selfAccountId,
   });
 
   /// Akkoma のフィルター (#1444)。⚠ 読み直しが届くよう、値ではなく取り出し方で持つ。
   final List<AkkomaV1Filter> Function()? clientFilters;
+
+  /// 自分のアカウントの id (#1463)。自分の投稿にフィルターを当てないため。
+  /// ⚠ [clientFilters] と同じく取り出し方で持つ（覚える前に張られうる）。
+  final String? Function()? selfAccountId;
 
   @override
   Uri buildStreamUri() => Uri(
@@ -47,6 +52,7 @@ class MastodonNotificationStreaming extends NotificationStreamingBase {
     host,
     adminRoleIds: adminRoleIds,
     clientFilters: clientFilters?.call() ?? const [],
+    selfAccountId: selfAccountId?.call(),
   );
 
   /// `user` stream の 1 メッセージを [Notification] に変換する。notification /
@@ -57,6 +63,7 @@ class MastodonNotificationStreaming extends NotificationStreamingBase {
     String host, {
     Set<String> adminRoleIds = const {},
     List<AkkomaV1Filter> clientFilters = const [],
+    String? selfAccountId,
   }) {
     final json = jsonDecode(message) as Map<String, dynamic>;
     final event = json['event'];
@@ -69,6 +76,7 @@ class MastodonNotificationStreaming extends NotificationStreamingBase {
         host,
         adminRoleIds: adminRoleIds,
         clientFilters: clientFilters,
+        selfAccountId: selfAccountId,
       );
     }
     if (event == 'announcement') {

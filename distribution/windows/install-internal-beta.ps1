@@ -3,7 +3,11 @@
 .SYNOPSIS
   Windows 内部ベータ検証 (#797): CI (windows-release.yml) が出した署名済み MSIX を
   取得し、署名証明書を信頼ストアへ import してインストールする。他 OS の
-  TestFlight / Play 内部トラックに相当する、軽量な release ビルド検証経路。
+  TestFlight / Play 内部トラックに相当する release ビルド検証経路。
+
+  ⚠⚠ Store 版ではない MSIX は、よほどでなければ入れない (2026-12-12)。入れると
+     Store 版を置き換え、Store の更新から外れる。入れたら、確かめ終わったその場で
+     Store 版へ戻す (.claude/skills/store-release/windows.md の「戻す手順」)。
 
 .DESCRIPTION
   gh CLI で windows-release ワークフローの capsicum-msix artifact を download し、
@@ -12,9 +16,7 @@
   要るため、非 elevated で起動された場合は自動で昇格して再実行する。
 
   ⚠️ 自己署名 MSIX のため #599 投げ銭 (Microsoft Store IAP) は動作しない
-     (Store-install 版でのみ有効)。IAP を検証したい場合は Partner Center の
-     package flight を使う。手順は docs/store-release-guide.md §4.6
-     「Windows 内部ベータ提出」を参照。
+     (Store-install 版でのみ有効)。IAP は製品版で確かめる (package flight は使わない)。
 
 .PARAMETER Run
   windows-release.yml の run id。省略時は -Branch の最新成功 run を自動選択する。
@@ -128,6 +130,12 @@ if ($pkg) {
 if (-not $KeepDownload) { Remove-Item -Recurse -Force $work }
 
 Write-Host ''
-Write-Host '⚠️ この自己署名版では #599 投げ銭 (Microsoft Store IAP) は動作しません。' -ForegroundColor Yellow
-Write-Host '   IAP を検証する場合は Partner Center の package flight を使ってください' -ForegroundColor Yellow
-Write-Host '   (docs/store-release-guide.md §4.6「Windows 内部ベータ提出」参照)。' -ForegroundColor Yellow
+Write-Host '⚠️ この自己署名版では #599 投げ銭 (Microsoft Store IAP) は動作しません (製品版で確かめる)。' -ForegroundColor Yellow
+Write-Host ''
+Write-Host '⚠⚠ 確かめ終わったら、必ず Store 版へ戻してください。' -ForegroundColor Red
+Write-Host '   この版は Store の更新の候補に出ません。戻さないと、この機は古い版に取り残されます。' -ForegroundColor Red
+Write-Host '   1. %APPDATA%\net.shrieker\capsicum を別の場所へ写す (保険)' -ForegroundColor Red
+Write-Host '   2. Get-AppxPackage 9AFBB08E.capsicum | Remove-AppxPackage' -ForegroundColor Red
+Write-Host '   3. Microsoft Store で capsicum を入れ直す' -ForegroundColor Red
+Write-Host '   4. Get-AppxPackage 9AFBB08E.capsicum | Select-Object Version, SignatureKind が Store になったのを確かめる' -ForegroundColor Red
+Write-Host '   手順: .claude/skills/store-release/windows.md の「戻す手順」' -ForegroundColor Red

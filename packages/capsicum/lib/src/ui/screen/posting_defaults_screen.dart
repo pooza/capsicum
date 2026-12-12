@@ -172,31 +172,46 @@ class _PostingDefaultsScreenState extends ConsumerState<PostingDefaultsScreen> {
                       ),
                     ),
                     const _Header('公開範囲'),
-                    RadioGroup<PostScope>(
-                      groupValue: _scope,
+                    // ⚠ Akkoma は 5 つめに「ローカル限定」(#1458・投稿フォームと同じ)。
+                    RadioGroup<ScopeChoice>(
+                      groupValue: currentScopeChoice(
+                        adapter,
+                        _scope,
+                        localOnly: _localOnly,
+                      ),
                       onChanged: (value) {
                         if (value == null) return;
                         setState(() {
-                          _scope = value;
-                          // ⚠ Akkoma の「ローカルのみ」は公開とだけ組み合わさる。
-                          if (!localOnlyAllowedWith(adapter, value)) {
+                          _scope = value.scope;
+                          if (localOnlyShownAsScope(adapter)) {
+                            // 排他の選択肢: ほかの範囲を選んだら外れる。
+                            _localOnly = value.localOnly;
+                          } else if (!localOnlyAllowedWith(
+                            adapter,
+                            value.scope,
+                          )) {
                             _localOnly = false;
                           }
                         });
                       },
                       child: Column(
                         children: [
-                          for (final scope in _scopes)
-                            RadioListTile<PostScope>(
-                              value: scope,
-                              secondary: Icon(postScopeIcon(scope, adapter)),
-                              title: Text(postScopeLabel(scope, adapter)),
+                          for (final choice in scopeChoices(adapter, _scopes))
+                            RadioListTile<ScopeChoice>(
+                              value: choice,
+                              secondary: Icon(scopeChoiceIcon(choice, adapter)),
+                              title: Text(scopeChoiceLabel(choice, adapter)),
+                              subtitle: choice.localOnly
+                                  ? const Text('ほかのサーバーへは届けません')
+                                  : null,
                             ),
                         ],
                       ),
                     ),
-                    // ローカルのみ (#1440)。⚠ 送れるサーバー（Akkoma）だけに出す。
-                    if (canPostLocalOnly(adapter))
+                    // ローカルのみ (#1440)。⚠ 送れるサーバーだけに出す。⚠ 公開範囲の
+                    // 選択肢として見せるサーバー（Akkoma）には出さない (#1458)。
+                    if (canPostLocalOnly(adapter) &&
+                        !localOnlyShownAsScope(adapter))
                       SwitchListTile(
                         key: const ValueKey('posting-defaults-local-only'),
                         title: const Text('ローカルのみ'),

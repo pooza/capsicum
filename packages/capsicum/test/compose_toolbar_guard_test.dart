@@ -69,7 +69,9 @@ void main() {
   /// 送信時の設定が「畳まれる側」に混ざっていないか。
   ///
   /// ⚠ 混ざると狭い幅で「…」の中へ入り、**送る前に確かめられなくなる**。
-  const sendTimeSettings = ['PostScope', 'ローカルのみ', '引用の許可'];
+  /// ⚠ 公開範囲は `ScopeChoice`（#1458 で `PostScope` から替えた・Akkoma の
+  /// 「ローカル限定」を 5 つめに持つ）。
+  const sendTimeSettings = ['ScopeChoice', 'ローカルのみ', '引用の許可'];
 
   List<String> settingsInActions(String source) {
     final body = maskComments(actionsBody(source));
@@ -131,13 +133,13 @@ void main() {
     });
 
     test('⚠⚠ 公開範囲を畳まれる側へ混ぜたら検出する', () {
-      expect(settingsInActions(_synthetic(leakScope: true)), ['PostScope']);
+      expect(settingsInActions(_synthetic(leakScope: true)), ['ScopeChoice']);
     });
 
     test('⚠ コメントでの言及は数えない', () {
       expect(
         settingsInActions(
-          _synthetic(extraComment: '      // PostScope はここに入れない（ローカルのみ も）'),
+          _synthetic(extraComment: '      // ScopeChoice はここに入れない（ローカルのみ も）'),
         ),
         isEmpty,
       );
@@ -247,12 +249,12 @@ void main() {
       // 選ぶときに正式な名前が見えなくなる。**
       expect(
         region,
-        contains('compactSettingLabel(postScopeLabel(_scope, adapter))'),
+        contains('compactSettingLabel(scopeChoiceLabel(current, adapter))'),
         reason: '⚠ 閉じている側は詰める',
       );
       expect(
         region,
-        contains('label: postScopeLabel(scope, adapter)'),
+        contains('label: scopeChoiceLabel(choice, adapter)'),
         reason: '⚠⚠ メニューの選択肢はフルラベル（`compactSettingLabel` を通さない）',
       );
     });
@@ -324,7 +326,7 @@ ${extraComment ?? ''}
     return [
       OverflowIconAction(key: 'media', icon: i, tooltip: 'メディアを添付', onPressed: f),
       OverflowIconAction(key: 'emoji', icon: i, tooltip: '絵文字', onPressed: f),
-${leakScope ? "      DropdownButton<PostScope>(value: _scope)," : ''}
+${leakScope ? "      DropdownButton<ScopeChoice>(value: current)," : ''}
     ];
   }
 
@@ -334,7 +336,7 @@ ${leakScope ? "      DropdownButton<PostScope>(value: _scope)," : ''}
         OverflowIconRow(actions: _toolbarActions(context)),
         Wrap(
           children: [
-            DropdownButton<PostScope>(value: _scope),
+            DropdownButton<ScopeChoice>(value: current),
             FilterChip(label: const Text('ローカルのみ')),
           ],
         ),

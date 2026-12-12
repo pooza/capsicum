@@ -10,7 +10,7 @@ class PostScopeDisplay {
 }
 
 /// Whether the given adapter uses Misskey-style naming/icons for scopes.
-bool isMisskeyAdapter(BackendAdapter? adapter) => adapter is ReactionSupport;
+bool isMisskeyAdapter(BackendAdapter? adapter) => adapter is MisskeyFamily;
 
 const _mastodonScopes = {
   PostScope.public: PostScopeDisplay(label: '公開', icon: Icons.public),
@@ -93,6 +93,79 @@ bool canPostLocalOnly(BackendAdapter? adapter) =>
 bool localOnlyAllowedWith(BackendAdapter? adapter, PostScope scope) =>
     canPostLocalOnly(adapter) &&
     (adapter! as LocalOnlyPostSupport).localOnlyAllowedWith(scope);
+
+/// 「ローカルのみ」を、スイッチではなく公開範囲の 5 つめとして見せるか (#1458)。
+/// Akkoma だけ true。⚠ true のときは「ローカルのみ」のスイッチを出さない。
+bool localOnlyShownAsScope(BackendAdapter? adapter) =>
+    canPostLocalOnly(adapter) &&
+    (adapter! as LocalOnlyPostSupport).localOnlyIsExclusiveScope;
+
+/// 公開範囲の 5 つめとして見せるときの名前 (#1458)。Akkoma の WebUI に合わせる。
+///
+/// ⚠ Misskey のスイッチの「ローカルのみ」とは別の呼び名にしてある（あちらは
+/// どの公開範囲とも組み合わさる別の形）。
+const localOnlyScopeLabel = 'ローカル限定';
+
+/// 投稿フォーム・投稿の既定の画面で選ぶ 1 つの選択肢 (#1458)。
+///
+/// 中身は今までどおり公開範囲と「ローカルのみ」の組。Akkoma の「ローカル限定」は
+/// `ScopeChoice(PostScope.public, localOnly: true)`（送る値は `visibility=local`）。
+/// Misskey では [localOnly] はいつも false（スイッチの側で持つ）。
+@immutable
+class ScopeChoice {
+  const ScopeChoice(this.scope, {this.localOnly = false});
+
+  final PostScope scope;
+  final bool localOnly;
+
+  @override
+  bool operator ==(Object other) =>
+      other is ScopeChoice &&
+      other.scope == scope &&
+      other.localOnly == localOnly;
+
+  @override
+  int get hashCode => Object.hash(scope, localOnly);
+
+  @override
+  String toString() => 'ScopeChoice($scope, localOnly: $localOnly)';
+}
+
+/// [scopes] の順に並べた選択肢。Akkoma では末尾に「ローカル限定」を足す (#1458)。
+///
+/// ⚠ [scopes] は呼び出し側で絞ったもの（[selectableScopes] ＋現在値）を渡す。
+List<ScopeChoice> scopeChoices(
+  BackendAdapter? adapter,
+  Iterable<PostScope> scopes,
+) => [
+  for (final scope in scopes) ScopeChoice(scope),
+  if (localOnlyShownAsScope(adapter))
+    const ScopeChoice(PostScope.public, localOnly: true),
+];
+
+/// いまの公開範囲と「ローカルのみ」に当たる選択肢 (#1458)。
+///
+/// ⚠ スイッチで見せるサーバー（Misskey）と、組み合わせられない値では
+/// `localOnly: false` の選択肢にする（一覧に無い値を選択中にしない）。
+ScopeChoice currentScopeChoice(
+  BackendAdapter? adapter,
+  PostScope scope, {
+  required bool localOnly,
+}) => ScopeChoice(
+  scope,
+  localOnly:
+      localOnly &&
+      localOnlyShownAsScope(adapter) &&
+      localOnlyAllowedWith(adapter, scope),
+);
+
+String scopeChoiceLabel(ScopeChoice choice, BackendAdapter? adapter) =>
+    choice.localOnly
+    ? localOnlyScopeLabel
+    : postScopeLabel(choice.scope, adapter);
+
+IconData scopeChoiceIcon(ScopeChoice choice, BackendAdapter? adapter) =>
+    choice.localOnly ? Icons.link_off : postScopeIcon(choice.scope, adapter);
 
 /// 下書きを戻すときの「ローカルのみ」（v2.17 のリリース PR #1460 の Codex P2）。
 ///

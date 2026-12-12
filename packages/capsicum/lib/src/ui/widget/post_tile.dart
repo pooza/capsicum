@@ -1218,7 +1218,7 @@ class _PostTileState extends ConsumerState<PostTile> {
 
   void _toggleReaction(BuildContext context, String emoji) {
     final adapter = ref.read(currentAdapterProvider);
-    if (adapter == null || adapter is! ReactionSupport) return;
+    if (adapter == null || reactionSupportOf(adapter) == null) return;
 
     final reactionAdapter = adapter as ReactionSupport;
     final targetPost = post.reblog ?? post;
@@ -1228,7 +1228,7 @@ class _PostTileState extends ConsumerState<PostTile> {
     // リアクションが送信されないまま無言で消える。
     final myHost = ref.read(currentAccountProvider)?.key.host;
 
-    if (targetPost.myReaction == emoji) {
+    if (targetPost.isMyReaction(emoji)) {
       _runReactionAction(
         messenger,
         adapter,
@@ -1448,7 +1448,7 @@ class _PostTileState extends ConsumerState<PostTile> {
                       '$favoriteLabelしました',
                     ),
                   ),
-                if (adapter is ReactionSupport)
+                if (reactionSupportOf(adapter) != null)
                   item(
                     leading: const Icon(Icons.add_reaction_outlined),
                     title: const Text('リアクション'),
@@ -1997,7 +1997,7 @@ class _PostTileState extends ConsumerState<PostTile> {
       context: context,
       shortcode: shortcode,
       emojiUrl: emojiUrl,
-      onReact: adapter is ReactionSupport
+      onReact: reactionSupportOf(adapter) != null
           ? () => _runReactionAction(
               messenger,
               adapter as BackendAdapter,
@@ -2034,7 +2034,7 @@ class _PostTileState extends ConsumerState<PostTile> {
     if (!mounted) return;
     final account = ref.read(currentAccountProvider);
     final adapter = account?.adapter;
-    if (adapter is! ReactionSupport) return;
+    if (reactionSupportOf(adapter) == null) return;
 
     final targetPost = post.reblog ?? post;
     final messenger = ScaffoldMessenger.of(context);
@@ -2637,7 +2637,7 @@ class _ReactionChips extends StatelessWidget {
             post: post,
             reactionKey: entry.key,
             count: entry.value,
-            isMyReaction: post.myReaction == entry.key,
+            isMyReaction: post.isMyReaction(entry.key),
             emojiUrl: emojiUrl,
             onToggle: onToggle,
           );
@@ -2681,10 +2681,18 @@ class _ReactionChipState extends ConsumerState<_ReactionChip>
   }
 
   // #575: 「誰がこのリアクションをしたか」のホバー表示。取得できるのは
-  // Misskey のみ（getReactedBy を絵文字 type で絞る）。
+  // Misskey と Akkoma（#1449）。どちらも getReactedBy を絵文字 type で絞る。
   @override
   Future<List<User>>? hoverFetch() {
     final adapter = ref.read(currentAdapterProvider);
+    final query = const TimelineQuery(
+      limit: HoverUsersOverlay.hoverMaxAvatars + 1,
+    );
+    if (adapter is MastodonAdapter && adapter.supportsReactions) {
+      return adapter
+          .getReactedBy(widget.post.id, type: widget.reactionKey, query: query)
+          .then((r) => r.users);
+    }
     if (adapter is! MisskeyAdapter) return null;
     return adapter
         .getReactedBy(
@@ -2792,9 +2800,11 @@ class _ReactionChipState extends ConsumerState<_ReactionChip>
     final adapter = ref.read(currentAdapterProvider);
     final messenger = ScaffoldMessenger.of(context);
     final copyText = _copyText;
-    final canReact = adapter is ReactionSupport;
-    // 「リアクションした人」を取得できるのは Misskey のみ（getReactedBy）。
-    final reactorsAdapter = adapter is MisskeyAdapter ? adapter : null;
+    final canReact = reactionSupportOf(adapter) != null;
+    // 「リアクションした人」を取得できるのは Misskey と Akkoma（#1449）。
+    final canListReactors =
+        adapter is MisskeyAdapter ||
+        (adapter is MastodonAdapter && adapter.supportsReactions);
 
     await showModalBottomSheet(
       context: context,
@@ -2832,7 +2842,7 @@ class _ReactionChipState extends ConsumerState<_ReactionChip>
                 );
               },
             ),
-            if (reactorsAdapter != null)
+            if (canListReactors)
               ListTile(
                 leading: const Icon(Icons.people_outline),
                 title: const Text('リアクションした人'),

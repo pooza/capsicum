@@ -7,6 +7,7 @@ import 'package:http_parser/http_parser.dart';
 
 import '../network_timeouts.dart';
 import '../rate_limit_interceptor.dart';
+import 'akkoma_filters.dart';
 
 /// `GET /api/v2/notifications` が、束ねた通知の形（Map）を返さなかった (#1251)。
 ///
@@ -157,6 +158,10 @@ const pushAlertTypes = <String>[
   'quoted_update',
   'added_to_collection',
   'collection_update',
+  // Akkoma の絵文字リアクション (#1449)。⚠ 送っていなかったので一度も届かな
+  // かった（`push/subscription.ex` の `@supported_alert_types`）。本家の Mastodon
+  // は知らない種別として黙って落とす（上の「版で分岐しない」）。
+  'pleroma:emoji_reaction',
 ];
 
 /// 利用者の分類 → Mastodon の `data[alerts]` の種別 (#1411)。
@@ -173,6 +178,7 @@ const mastodonAlertTypesByCategory = <PushAlertCategory, List<String>>{
   PushAlertCategory.status: ['status'],
   PushAlertCategory.update: ['update', 'quoted_update'],
   PushAlertCategory.quote: ['quote'],
+  PushAlertCategory.reaction: ['pleroma:emoji_reaction'],
 };
 
 /// [muted] の分類を、送らなくさせる Mastodon の種別にする (#1411)。
@@ -1375,6 +1381,38 @@ class MastodonClient {
     return (data['count'] as num?)?.toInt() ?? 0;
   }
 
+  /// GET /api/v1/annual_reports/:year/state (#1467)
+  ///
+  /// `available` / `eligible` / `generating` / `ineligible` のどれか。
+  Future<String?> getAnnualReportState(int year) async {
+    final response = await dio.get('/api/v1/annual_reports/$year/state');
+    final data = response.data;
+    if (data is! Map<String, dynamic>) return null;
+    return data['state'] as String?;
+  }
+
+  /// POST /api/v1/annual_reports/:year/generate (#1467)
+  ///
+  /// 202 で返り、作成は非同期。作成済み・期間外なら空の 200。
+  Future<void> generateAnnualReport(int year) async {
+    await dio.post('/api/v1/annual_reports/$year/generate');
+  }
+
+  /// GET /api/v1/annual_reports/:year の `annual_reports[].share_url` (#1467)
+  Future<String?> getAnnualReportShareUrl(int year) async {
+    final response = await dio.get('/api/v1/annual_reports/$year');
+    final data = response.data;
+    if (data is! Map<String, dynamic>) return null;
+    final reports = data['annual_reports'];
+    if (reports is! List) return null;
+    for (final report in reports) {
+      if (report is! Map<String, dynamic>) continue;
+      if ((report['year'] as num?)?.toInt() != year) continue;
+      return report['share_url'] as String?;
+    }
+    return null;
+  }
+
   /// POST /api/v1/reports
   ///
   /// ⚠⚠ **[forward] を送らないと、リモートの相手のサーバーへは届かない**
@@ -1861,11 +1899,103 @@ class MastodonClient {
     return MastodonAccount.fromJson(response.data as Map<String, dynamic>);
   }
 
-  /// GET /api/v1/filters — Akkoma のフィルター（v1・#1444）。生の JSON を返す。
-  Future<List<dynamic>> getV1Filters() async {
+  /// GET /api/v1/filters — Akkoma のフィルター（v1・#1444）。
+  ///
+  /// ⚠ Akkoma 専用（本家の Mastodon は v2 の `getFilters`）。形の違う 1 件は
+  /// 読み捨てる（[parseAkkomaV1Filter]）。
+  Future<List<AkkomaV1Filter>> getAkkomaV1Filters() async {
     final response = await dio.get('/api/v1/filters');
-    return response.data as List<dynamic>;
+    final data = response.data;
+    if (data is! List) return const [];
+    return [for (final json in data) ?parseAkkomaV1Filter(json)];
   }
+
+  /// POST /api/v1/filters — Akkoma の v1 のフィルターを作る (#1445)。
+  Future<AkkomaV1Filter?> createAkkomaV1Filter(
+    Map<String, dynamic> body,
+  ) async {
+    final response = await dio.post('/api/v1/filters', data: body);
+    return parseAkkomaV1Filter(response.data);
+  }
+
+  /// PUT /api/v1/filters/:id (#1445)。
+  Future<AkkomaV1Filter?> updateAkkomaV1Filter(
+    String id,
+    Map<String, dynamic> body,
+  ) async {
+    final response = await dio.put(
+      '/api/v1/filters/${Uri.encodeComponent(id)}',
+      data: body,
+    );
+    return parseAkkomaV1Filter(response.data);
+  }
+
+  /// DELETE /api/v1/filters/:id (#1445)。
+  Future<void> deleteAkkomaV1Filter(String id) async {
+    await dio.delete('/api/v1/filters/${Uri.encodeComponent(id)}');
+  }
+
+  /// GET /api/v1/akkoma/frontend_settings/pleroma-fe/:profile (#1462)
+  ///
+  /// akkoma-fe の設定プロファイル（`{settings, version}`）。⚠ 無ければ 404。
+  Future<Object?> getAkkomaFrontendSettingsProfile(String profile) async {
+    final response = await dio.get(
+      '/api/v1/akkoma/frontend_settings/pleroma-fe/'
+      '${Uri.encodeComponent(profile)}',
+    );
+    return response.data;
+  }
+
+  /// GET /api/v1/akkoma/frontend_settings/pleroma-fe (#1462)
+  ///
+  /// akkoma-fe の設定プロファイルの名前の一覧（`[{name, version}]`）。
+  Future<List<String>> listAkkomaFrontendSettingsProfiles() async {
+    final response = await dio.get(
+      '/api/v1/akkoma/frontend_settings/pleroma-fe',
+    );
+    final data = response.data;
+    if (data is! List) return const [];
+    return [
+      for (final p in data)
+        if (p is Map<String, dynamic> && p['name'] is String)
+          p['name'] as String,
+    ];
+  }
+
+  /// PUT /api/v1/pleroma/statuses/:id/reactions/:emoji (#1449)
+  ///
+  /// Akkoma の絵文字リアクションを付ける。[emoji] は Unicode の絵文字か、
+  /// `:code:` / `:code@host:`（Akkoma がコロンを外して探す）。
+  Future<void> putAkkomaReaction(String statusId, String emoji) async {
+    await dio.put(_akkomaReactionPath(statusId, emoji));
+  }
+
+  /// DELETE /api/v1/pleroma/statuses/:id/reactions/:emoji (#1449)
+  Future<void> deleteAkkomaReaction(String statusId, String emoji) async {
+    await dio.delete(_akkomaReactionPath(statusId, emoji));
+  }
+
+  /// GET /api/v1/pleroma/statuses/:id/reactions(/:emoji) (#1449)
+  ///
+  /// 付けた人ごとの一覧（`[{name, count, me, url, accounts}]`）。⚠ [code] で
+  /// 絞るときは、コロンもホストも付けない（Akkoma は絵文字を `code` で持ち、
+  /// 他サーバーの同名の絵文字も同じ `code` で当たる）。
+  Future<List<dynamic>> getAkkomaReactions(
+    String statusId, {
+    String? code,
+  }) async {
+    final base =
+        '/api/v1/pleroma/statuses/${Uri.encodeComponent(statusId)}/reactions';
+    final response = await dio.get(
+      code == null ? base : '$base/${Uri.encodeComponent(code)}',
+    );
+    final data = response.data;
+    return data is List ? data : const [];
+  }
+
+  String _akkomaReactionPath(String statusId, String emoji) =>
+      '/api/v1/pleroma/statuses/${Uri.encodeComponent(statusId)}'
+      '/reactions/${Uri.encodeComponent(emoji)}';
 
   /// Akkoma でアイコン・ヘッダーを既定へ戻す (#1447)。
   ///

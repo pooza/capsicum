@@ -2,6 +2,7 @@ import 'package:capsicum_core/capsicum_core.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../service/sentry_op_failure.dart';
+import '../util/latest_tap.dart';
 import 'account_manager_provider.dart';
 import 'unified_announcement_provider.dart';
 
@@ -29,11 +30,8 @@ class AnnouncementNotifier extends AutoDisposeAsyncNotifier<AnnouncementState> {
   /// 続く refresh B も gen 1 → A が後着」で、**古い一覧が新しい一覧に勝つ**。
   int _refreshGeneration = 0;
 
-  /// お知らせ ID ごとの、最後に押した付け外しの番号（#1438・「すべてのお知らせ」の
-  /// 68a1aca9 と同じ形）。⚠ 素早く 2 回押すと、先に押した分の取り直しが後から
-  /// 着いて、後に押した分の値を上書きする。巻き戻し・取り直しは最後に押した分
-  /// だけが行う。
-  final _reactionTaps = <String, int>{};
+  /// お知らせ ID ごとの、最後に押した付け外し（#1438・[LatestTapTracker]）。
+  final _reactionTaps = LatestTapTracker<String>();
 
   @override
   Future<AnnouncementState> build() async {
@@ -149,9 +147,7 @@ class AnnouncementNotifier extends AutoDisposeAsyncNotifier<AnnouncementState> {
         .toList();
     state = AsyncData(current.copyWith(announcements: optimistic));
 
-    final tap = (_reactionTaps[id] ?? 0) + 1;
-    _reactionTaps[id] = tap;
-    bool isLatestTap() => _reactionTaps[id] == tap;
+    final isLatestTap = _reactionTaps.begin(id);
 
     try {
       if (add) {

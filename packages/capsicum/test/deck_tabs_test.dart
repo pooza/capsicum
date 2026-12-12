@@ -115,14 +115,41 @@ void main() {
       userListFetcher(null, const UserListTab(UserListKind.followers, 'x')),
       isNull,
     );
-    // Mastodon に絵文字ごとのリアクションは無い。
+    // 本家の Mastodon に絵文字ごとのリアクションは無い（#1449: Akkoma だけ）。
+    final mastodon = _Mastodon();
+    when(() => mastodon.supportsReactions).thenReturn(false);
     expect(
       userListFetcher(
-        _Mastodon(),
+        mastodon,
         const UserListTab(UserListKind.reactedBy, 'p1', reaction: ':a:'),
       ),
       isNull,
     );
     expect(quotesFetcher(plain, 'p1'), isNull);
+  });
+
+  test('#1449 Akkoma ではリアクションした人を絵文字で絞って引く', () async {
+    final akkoma = _Mastodon();
+    when(() => akkoma.supportsReactions).thenReturn(true);
+    when(
+      () => akkoma.getReactedBy(
+        any(),
+        type: any(named: 'type'),
+        query: any(named: 'query'),
+      ),
+    ).thenAnswer((_) async => _empty);
+    final fetch = userListFetcher(
+      akkoma,
+      const UserListTab(UserListKind.reactedBy, 'p1', reaction: ':a:'),
+    );
+    expect(fetch, isNotNull);
+    await fetch!(null);
+    verify(
+      () => akkoma.getReactedBy(
+        'p1',
+        type: ':a:',
+        query: any(named: 'query'),
+      ),
+    ).called(1);
   });
 }

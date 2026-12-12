@@ -26,6 +26,22 @@ class _FakeSource implements PowerStateSource {
   }
 }
 
+/// `isSaving` の答えを、テストが好きな順で返す偽物 (#1461)。
+class _SlowSource implements PowerStateSource {
+  final controller = StreamController<BatteryState>.broadcast();
+  final pending = <Completer<bool>>[];
+
+  @override
+  Stream<BatteryState> get stateChanges => controller.stream;
+
+  @override
+  Future<bool> get isSaving {
+    final c = Completer<bool>();
+    pending.add(c);
+    return c.future;
+  }
+}
+
 /// [TickerMode] を読み取るだけの子。
 class _Probe extends StatelessWidget {
   const _Probe();
@@ -114,6 +130,26 @@ void main() {
       expect(container.read(imagesAnimateProvider), isTrue);
     });
 
+    test('#1461 ⚠ 後から返った古い読み直しで上書きしない', () async {
+      final slow = _SlowSource();
+      final c = ProviderContainer(
+        overrides: [powerStateSourceProvider.overrideWithValue(slow)],
+      );
+      addTearDown(c.dispose);
+      c.listen(powerStateProvider, (_, _) {});
+      slow.controller.add(BatteryState.charging);
+      await pumpEventQueue();
+      slow.controller.add(BatteryState.charging);
+      await pumpEventQueue();
+      expect(slow.pending, hasLength(2), reason: '前提');
+      // 新しい方（省電力ではない）が先に返り、古い方（省電力）が後から返る。
+      slow.pending[1].complete(false);
+      await pumpEventQueue();
+      slow.pending[0].complete(true);
+      await pumpEventQueue();
+      expect(c.read(powerStateProvider).saving, isFalse);
+    });
+
     test('常に動かすにすると、バッテリでも動かす', () async {
       source.controller.add(BatteryState.discharging);
       await pumpEventQueue();
@@ -151,6 +187,52 @@ void main() {
       await mouse.moveTo(Offset.zero);
       await tester.pump();
       expect(find.text('still'), findsOneWidget);
+    });
+
+    testWidgets('#1461 ⚠ 乗せたまま動かす側に変わって離れたら、次に止めたとき止まる', (tester) async {
+      await tester.pumpWidget(host(animate: false));
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      addTearDown(mouse.removePointer);
+      await mouse.addPointer(location: Offset.zero);
+      await mouse.moveTo(tester.getCenter(find.byType(_Probe)));
+      await tester.pump();
+      final probe = tester.element(find.byType(_Probe));
+
+      await tester.pumpWidget(host(animate: true));
+      await mouse.moveTo(Offset.zero);
+      await tester.pump();
+      await tester.pumpWidget(host(animate: false));
+      expect(find.text('still'), findsOneWidget);
+      expect(
+        tester.element(find.byType(_Probe)),
+        same(probe),
+        reason: '⚠ 子を作り直さない',
+      );
+    });
+
+    testWidgets('#1461 ⚠⚠ 止めていても、外側の GestureDetector がタップを拾える', (tester) async {
+      var taps = 0;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: ImageAnimationScope(
+            animate: false,
+            child: Center(
+              child: GestureDetector(
+                onTap: () => taps++,
+                child: const AnimatedImageGate(
+                  child: SizedBox(
+                    width: 40,
+                    height: 40,
+                    child: ColoredBox(color: Colors.red),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.byType(AnimatedImageGate));
+      expect(taps, 1);
     });
 
     testWidgets('⚠ 根元に置かれていなければ動かす（#1427 より前と同じ）', (tester) async {

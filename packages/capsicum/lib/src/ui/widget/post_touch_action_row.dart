@@ -110,7 +110,7 @@ class PostTouchActionRow extends ConsumerWidget {
       }
     }
     if (enabled.contains(PostTouchAction.reaction) &&
-        adapter is ReactionSupport) {
+        reactionSupportOf(adapter) != null) {
       add(Icons.add_reaction_outlined, 'リアクション', () {
         _showEmojiPicker(context, ref);
       });
@@ -274,7 +274,7 @@ class PostTouchActionRow extends ConsumerWidget {
   void _showEmojiPicker(BuildContext context, WidgetRef ref) {
     final account = ref.read(currentAccountProvider);
     final adapter = account?.adapter;
-    if (account == null || adapter is! ReactionSupport) return;
+    if (account == null || reactionSupportOf(adapter) == null) return;
 
     final messenger = ScaffoldMessenger.of(context);
     // onSelected は遅延実行される。実行時点で currentAccountProvider が
