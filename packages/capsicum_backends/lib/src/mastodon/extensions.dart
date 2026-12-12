@@ -51,6 +51,62 @@ bool akkomaCountHidden({
   required String list,
 }) => count == 0 && pleroma?['${list}_count'] == true && pleroma?[list] == true;
 
+/// Akkoma の絵文字リアクション（`pleroma.emoji_reactions`）を読んだもの (#1449)。
+class AkkomaReactions {
+  /// キー → 数。キーはカスタム絵文字なら `:code:`（他サーバーのものは
+  /// `:code@host:`）、Unicode の絵文字ならそのまま（Misskey の `reactions` と同じ形
+  /// にして、リアクションのチップをそのまま使う）。
+  final Map<String, int> counts;
+
+  /// 自分が付けたもののキー（⚠ Akkoma は複数付けられる）。
+  final Set<String> mine;
+
+  /// `code`（`code@host`）→ 画像の URL。
+  final Map<String, String> emojis;
+
+  const AkkomaReactions({
+    this.counts = const {},
+    this.mine = const {},
+    this.emojis = const {},
+  });
+}
+
+/// `pleroma.emoji_reactions`（`[{name, count, me, url, account_ids}]`）を読む
+/// (#1449)。⚠ 形の違う 1 件は読み捨てる。本家の Mastodon（`pleroma` が無い）は空。
+///
+/// ⚠ `name` は、他サーバーのカスタム絵文字なら `code@host`（`EmojiReactionView`）。
+/// 送るときは `:code@host:` をそのまま返せば、Akkoma が同じ絵文字を探す
+/// （`remote_custom_emoji_react`）。
+AkkomaReactions akkomaReactions(Map<String, dynamic>? pleroma) {
+  final list = pleroma?['emoji_reactions'];
+  if (list is! List) return const AkkomaReactions();
+  final counts = <String, int>{};
+  final mine = <String>{};
+  final emojis = <String, String>{};
+  for (final r in list) {
+    if (r is! Map<String, dynamic>) continue;
+    final name = r['name'];
+    final count = r['count'];
+    if (name is! String || name.isEmpty || count is! int || count <= 0) {
+      continue;
+    }
+    final url = r['url'];
+    final custom = url is String && url.isNotEmpty;
+    final key = custom ? ':$name:' : name;
+    counts[key] = count;
+    if (r['me'] == true) mine.add(key);
+    if (custom) emojis[name] = url;
+  }
+  return AkkomaReactions(counts: counts, mine: mine, emojis: emojis);
+}
+
+/// チップのキー（`:code:` / `:code@host:` / Unicode の絵文字）を、Akkoma の
+/// `emoji_reactions` の `name` に戻す (#1449)。
+String akkomaReactionName(String key) =>
+    key.length > 2 && key.startsWith(':') && key.endsWith(':')
+    ? key.substring(1, key.length - 1)
+    : key;
+
 /// 投稿の会話をミュートしているか (#1442)。
 ///
 /// ⚠⚠ **Akkoma の `muted` は「会話のミュート」または「投稿者のミュート」。**
@@ -267,6 +323,7 @@ extension CapsicumMastodonStatusExtension on MastodonStatus {
       localHost,
       adminRoleIds: adminRoleIds,
     );
+    final reactions = akkomaReactions(pleroma);
     return Post(
       id: id,
       postedAt: createdAt,
@@ -285,6 +342,11 @@ extension CapsicumMastodonStatusExtension on MastodonStatus {
       bookmarked: bookmarked ?? false,
       threadMuted: mastodonThreadMuted(muted: muted, pleroma: pleroma),
       sensitive: sensitive ?? false,
+      // Akkoma の絵文字リアクション (#1449)。
+      reactions: reactions.counts,
+      myReaction: reactions.mine.firstOrNull,
+      myReactions: reactions.mine,
+      reactionEmojis: reactions.emojis,
       inReplyToId: inReplyToId,
       reblog: reblog?.toCapsicum(
         localHost,
@@ -569,6 +631,11 @@ const mastodonNotificationTypeMap = <String, NotificationType>{
   'quote': NotificationType.quote,
   'quoted_update': NotificationType.quotedUpdate,
   'annual_report': NotificationType.annualReport,
+  // Akkoma の絵文字リアクション (#1449)。⚠ 本家の Mastodon には無い種別なので、
+  // 絞り込みの候補からは Akkoma のときだけ出す（adapter の
+  // `filterableNotificationTypes`）。`supported_types[]` / `types[]` に載っても、
+  // 本家は知らない名前を読み捨てる。
+  'pleroma:emoji_reaction': NotificationType.reaction,
   // ⚠⚠ **`admin.sign_up` / `admin.report` はここに入れない (#1177)。**
   //
   // この表は `supported_types[]` の正本でもある（#1042）。**載せると「capsicum が
@@ -639,6 +706,8 @@ extension CapsicumMastodonNotificationExtension on MastodonNotification {
       moderationWarning: moderationWarning?.toCapsicum(),
       fallbackTitle: fallback?.title,
       fallbackBody: fallback?.summary,
+      reaction: emoji,
+      reactionUrl: emojiUrl,
     );
   }
 }

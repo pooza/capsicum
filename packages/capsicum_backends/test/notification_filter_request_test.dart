@@ -196,11 +196,11 @@ void main() {
         isEmpty,
         reason: '⚠ other はサーバー側の名前を列挙できないので除外指定が効かない',
       );
-      expect(
-        mastodonNotificationWireNames(NotificationType.reaction),
-        isEmpty,
-        reason: 'Mastodon に等価物が無い種別',
-      );
+      // #1449: Akkoma の絵文字リアクション。⚠ 絞り込みの候補に出すのは Akkoma の
+      // ときだけ（adapter の filterableNotificationTypes）。
+      expect(mastodonNotificationWireNames(NotificationType.reaction), {
+        'pleroma:emoji_reaction',
+      });
       expect(
         mastodonFilterableNotificationTypes,
         isNot(contains(NotificationType.other)),

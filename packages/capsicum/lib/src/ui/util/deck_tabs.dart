@@ -211,6 +211,10 @@ UserListFetcher? userListFetcher(
         type: tab.reaction,
         query: query(cursor),
       ),
+      // Akkoma (#1449)。⚠ 本家の Mastodon には口が無い。
+      final MastodonAdapter a when a.supportsReactions =>
+        (cursor) =>
+            a.getReactedBy(id, type: tab.reaction, query: query(cursor)),
       _ => null,
     },
     _ => null,

@@ -24,7 +24,7 @@ enum NotificationTypeLabel {
             return "フォロー"
         case "follow_request", "receiveFollowRequest":
             return "フォローリクエスト"
-        case "reaction":
+        case "reaction", "pleroma:emoji_reaction":
             return "リアクション"
         case "poll", "pollEnded":
             return "アンケート終了"

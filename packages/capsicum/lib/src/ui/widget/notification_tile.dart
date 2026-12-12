@@ -455,7 +455,7 @@ class _NotificationTileState extends ConsumerState<NotificationTile> {
                     );
                   },
                 ),
-              if (adapter is ReactionSupport)
+              if (reactionSupportOf(adapter) != null)
                 ListTile(
                   leading: const Icon(Icons.add_reaction_outlined),
                   title: const Text('リアクション'),
@@ -629,7 +629,7 @@ class _NotificationTileState extends ConsumerState<NotificationTile> {
       context: context,
       shortcode: shortcode,
       emojiUrl: emojiUrl,
-      onReact: adapter is ReactionSupport
+      onReact: reactionSupportOf(adapter) != null
           ? () => _runReactionAction(
               messenger,
               adapter as BackendAdapter,
@@ -655,7 +655,7 @@ class _NotificationTileState extends ConsumerState<NotificationTile> {
   void _showEmojiPicker(BuildContext context) {
     final account = ref.read(currentAccountProvider);
     final adapter = account?.adapter;
-    if (adapter is! ReactionSupport) return;
+    if (reactionSupportOf(adapter) == null) return;
 
     final post = notification.post;
     if (post == null) return;
@@ -862,6 +862,9 @@ class _NotificationTileState extends ConsumerState<NotificationTile> {
   String? _resolveReactionUrl(String reaction) {
     final isCustom = reaction.startsWith(':') && reaction.endsWith(':');
     if (!isCustom) return null;
+    // Akkoma は通知に画像の URL を載せる (#1449)。
+    final given = notification.reactionUrl;
+    if (given != null && given.isNotEmpty) return given;
     final stripped = reaction.substring(1, reaction.length - 1);
     final nameOnly = stripped.contains('@')
         ? stripped.substring(0, stripped.indexOf('@'))

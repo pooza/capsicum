@@ -31,6 +31,10 @@ enum PushAlertCategory {
   status,
   update,
   quote,
+
+  /// 絵文字リアクション (#1449)。⚠ Akkoma だけ（`pleroma:emoji_reaction`）。
+  /// 設定の画面は、リアクションを付けられるアカウントでだけ出す。
+  reaction,
 }
 
 /// Web Push サブスクリプションの登録・解除を行う Feature インターフェース。

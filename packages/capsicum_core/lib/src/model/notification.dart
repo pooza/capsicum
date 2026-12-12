@@ -154,6 +154,11 @@ class Notification {
   final User? user;
   final Post? post;
   final String? reaction;
+
+  /// [reaction] がカスタム絵文字のときの画像の URL (#1449)。Akkoma は通知に
+  /// `emoji_url` を載せる。⚠ Misskey は載せないので null（投稿の
+  /// `reactionEmojis` から引く）。
+  final String? reactionUrl;
   final bool unread;
 
   /// `type == NotificationType.announcement` のときのお知らせ本体 (#569)。
@@ -249,6 +254,7 @@ class Notification {
     this.user,
     this.post,
     this.reaction,
+    this.reactionUrl,
     this.unread = true,
     this.announcement,
     this.collection,

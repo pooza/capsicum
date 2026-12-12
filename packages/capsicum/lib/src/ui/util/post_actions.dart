@@ -483,7 +483,7 @@ class PostActionAvailability {
       canQuote: adapter != null && targetPost.quotable,
       canFavorite: adapter is FavoriteSupport,
       canBookmark: adapter is BookmarkSupport,
-      canReact: adapter is ReactionSupport,
+      canReact: reactionSupportOf(adapter) != null,
       boostLabel: ref.read(reblogLabelProvider),
       bookmarkLabels: ref.read(bookmarkLabelsProvider),
     );

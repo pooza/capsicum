@@ -158,6 +158,10 @@ const pushAlertTypes = <String>[
   'quoted_update',
   'added_to_collection',
   'collection_update',
+  // Akkoma の絵文字リアクション (#1449)。⚠ 送っていなかったので一度も届かな
+  // かった（`push/subscription.ex` の `@supported_alert_types`）。本家の Mastodon
+  // は知らない種別として黙って落とす（上の「版で分岐しない」）。
+  'pleroma:emoji_reaction',
 ];
 
 /// 利用者の分類 → Mastodon の `data[alerts]` の種別 (#1411)。
@@ -174,6 +178,7 @@ const mastodonAlertTypesByCategory = <PushAlertCategory, List<String>>{
   PushAlertCategory.status: ['status'],
   PushAlertCategory.update: ['update', 'quoted_update'],
   PushAlertCategory.quote: ['quote'],
+  PushAlertCategory.reaction: ['pleroma:emoji_reaction'],
 };
 
 /// [muted] の分類を、送らなくさせる Mastodon の種別にする (#1411)。
@@ -1931,6 +1936,41 @@ class MastodonClient {
           p['name'] as String,
     ];
   }
+
+  /// PUT /api/v1/pleroma/statuses/:id/reactions/:emoji (#1449)
+  ///
+  /// Akkoma の絵文字リアクションを付ける。[emoji] は Unicode の絵文字か、
+  /// `:code:` / `:code@host:`（Akkoma がコロンを外して探す）。
+  Future<void> putAkkomaReaction(String statusId, String emoji) async {
+    await dio.put(_akkomaReactionPath(statusId, emoji));
+  }
+
+  /// DELETE /api/v1/pleroma/statuses/:id/reactions/:emoji (#1449)
+  Future<void> deleteAkkomaReaction(String statusId, String emoji) async {
+    await dio.delete(_akkomaReactionPath(statusId, emoji));
+  }
+
+  /// GET /api/v1/pleroma/statuses/:id/reactions(/:emoji) (#1449)
+  ///
+  /// 付けた人ごとの一覧（`[{name, count, me, url, accounts}]`）。⚠ [code] で
+  /// 絞るときは、コロンもホストも付けない（Akkoma は絵文字を `code` で持ち、
+  /// 他サーバーの同名の絵文字も同じ `code` で当たる）。
+  Future<List<dynamic>> getAkkomaReactions(
+    String statusId, {
+    String? code,
+  }) async {
+    final base =
+        '/api/v1/pleroma/statuses/${Uri.encodeComponent(statusId)}/reactions';
+    final response = await dio.get(
+      code == null ? base : '$base/${Uri.encodeComponent(code)}',
+    );
+    final data = response.data;
+    return data is List ? data : const [];
+  }
+
+  String _akkomaReactionPath(String statusId, String emoji) =>
+      '/api/v1/pleroma/statuses/${Uri.encodeComponent(statusId)}'
+      '/reactions/${Uri.encodeComponent(emoji)}';
 
   /// Akkoma でアイコン・ヘッダーを既定へ戻す (#1447)。
   ///

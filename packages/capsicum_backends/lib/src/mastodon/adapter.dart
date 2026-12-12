@@ -128,6 +128,8 @@ class MastodonAdapter extends DecentralizedBackendAdapter
         PostingDefaultsSupport,
         // ローカルのみ (#1440)。⚠ Akkoma 系のときだけ効く（[supportsLocalOnlyPosts]）。
         LocalOnlyPostSupport,
+        // 絵文字リアクション (#1449)。⚠ Akkoma 系のときだけ効く（[supportsReactions]）。
+        ReactionSupport,
         AnnouncementSupport,
         AnnouncementReactionSupport,
         // 年間まとめ（Wrapstodon）への導線 (#1467)。口が無いサーバー（古い
@@ -1466,9 +1468,12 @@ class MastodonAdapter extends DecentralizedBackendAdapter
 
   // NotificationSupport
 
+  /// ⚠ 「リアクション」は Akkoma のときだけ (#1449)。本家の Mastodon には無い。
   @override
-  Set<NotificationType> get filterableNotificationTypes =>
-      mastodonFilterableNotificationTypes;
+  Set<NotificationType> get filterableNotificationTypes => _isAkkoma
+      ? mastodonFilterableNotificationTypes
+      : (mastodonFilterableNotificationTypes
+          ..remove(NotificationType.reaction));
 
   /// このサーバーに `GET /api/v2/notifications` が無いと分かったか (#1048)。
   ///
@@ -2304,6 +2309,55 @@ class MastodonAdapter extends DecentralizedBackendAdapter
   /// probe する）で、読めていなければ Mastodon として扱う（出さない側）。
   @override
   bool get supportsLocalOnlyPosts => _isAkkoma;
+
+  /// 絵文字リアクションは Akkoma 系だけ (#1449)。本家の Mastodon には口が無い。
+  @override
+  bool get supportsReactions => _isAkkoma;
+
+  /// Akkoma の絵文字リアクションを付ける (#1449)。[emoji] は Unicode の絵文字か
+  /// `:code:` / `:code@host:`。
+  @override
+  Future<void> addReaction(String postId, String emoji) =>
+      client.putAkkomaReaction(postId, emoji);
+
+  @override
+  Future<void> removeReaction(String postId, String emoji) =>
+      client.deleteAkkomaReaction(postId, emoji);
+
+  /// Akkoma で、リアクションを付けた人 (#1449)。[type] はチップのキー
+  /// （`:code:` / `:code@host:` / Unicode の絵文字）で、null なら全部。
+  ///
+  /// ⚠ 口は `code` でしか絞れず、他サーバーの同名の絵文字も混ざるので、応答の
+  /// `name`（他サーバーなら `code@host`）で絞り直す。⚠ ページ送りは無い
+  /// （一度に全員が返る）。
+  Future<({List<User> users, String? nextCursor})> getReactedBy(
+    String postId, {
+    TimelineQuery? query,
+    String? type,
+  }) async {
+    if (query?.maxId != null) return (users: const <User>[], nextCursor: null);
+    final name = type == null ? null : akkomaReactionName(type);
+    final raw = await client.getAkkomaReactions(
+      postId,
+      code: name?.split('@').first,
+    );
+    final seen = <String>{};
+    final users = <User>[];
+    for (final r in raw) {
+      if (r is! Map<String, dynamic>) continue;
+      if (name != null && r['name'] != name) continue;
+      for (final a in r['accounts'] as List? ?? const []) {
+        if (a is! Map<String, dynamic>) continue;
+        final account = MastodonAccount.fromJson(a);
+        if (seen.add(account.id)) {
+          users.add(account.toCapsicum(host, adminRoleIds: _adminRoleIds));
+        }
+      }
+    }
+    // ⚠ 件数（`query.limit`）で切らない。続きを取る手段が無いので、切ると
+    // 一覧から消える。
+    return (users: users, nextCursor: null);
+  }
 
   /// Akkoma の `local` は公開とだけ組み合わさる（フォロワーのみ・DM には無い）。
   @override

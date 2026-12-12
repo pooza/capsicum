@@ -195,6 +195,8 @@ NotificationType notificationTypeFromString(String? raw) {
     case 'receiveFollowRequest':
       return NotificationType.followRequest;
     case 'reaction':
+    // Akkoma の絵文字リアクション (#1449)。
+    case 'pleroma:emoji_reaction':
       return NotificationType.reaction;
     case 'poll':
     // Misskey: pollEnded（Mastodon の poll 相当）
@@ -280,5 +282,6 @@ String pushAlertCategoryLabel(PushAlertCategory category) {
     PushAlertCategory.update =>
       '${of(NotificationType.update)}・${of(NotificationType.quotedUpdate)}',
     PushAlertCategory.quote => of(NotificationType.quote),
+    PushAlertCategory.reaction => of(NotificationType.reaction),
   };
 }
