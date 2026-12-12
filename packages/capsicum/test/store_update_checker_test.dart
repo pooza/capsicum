@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:capsicum/src/service/store_update_checker.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -268,6 +270,26 @@ void main() {
       );
       await StoreUpdateChecker.check();
       expect(sent, isEmpty);
+    });
+
+    test('#1461 Dart 側の timeout / PlatformException も送る', () {
+      StoreUpdateChecker.reportWindowsDartFailure(TimeoutException('x'));
+      StoreUpdateChecker.reportWindowsDartFailure(PlatformException(code: 'e'));
+      expect(sent, [('dart_timeout', 0), ('platform_exception', 0)]);
+    });
+
+    test('⚠ Dart 側でも、口が無い（MissingPlugin）は送らない', () async {
+      StoreUpdateChecker.platformOverride = TargetPlatform.windows;
+      answer(windows, (_) async => throw MissingPluginException());
+      expect(await StoreUpdateChecker.check(), isNull);
+      expect(sent, isEmpty);
+    });
+
+    test('Windows で PlatformException が来たら check から送る', () async {
+      StoreUpdateChecker.platformOverride = TargetPlatform.windows;
+      answer(windows, (_) async => throw PlatformException(code: 'boom'));
+      expect(await StoreUpdateChecker.check(), isNull);
+      expect(sent, [('platform_exception', 0)]);
     });
 
     test('⚠ debug ビルドでは送らない', () async {

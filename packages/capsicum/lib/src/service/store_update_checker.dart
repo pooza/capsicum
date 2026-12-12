@@ -113,8 +113,24 @@ class StoreUpdateChecker {
       }
     } catch (e) {
       debugPrint('capsicum: store update check failed: ${e.runtimeType}');
+      if (_isWindows) reportWindowsDartFailure(e);
     }
     return null;
+  }
+
+  /// Windows で、ネイティブの答えが返る前に Dart 側で失敗したとき (#1461)。
+  ///
+  /// ネイティブ側の 10 秒が先に効くので、まず起きない。起きたら見えるように
+  /// warning で残す（以前は `debugPrint` だけだった）。⚠ `MissingPluginException`
+  /// （ネイティブが古い・口が無い）は送らない（黙って出さないのが仕様）。
+  @visibleForTesting
+  static void reportWindowsDartFailure(Object error) {
+    if (!isReleaseBuild()) return;
+    if (error is TimeoutException) {
+      sendWarning('dart_timeout', 0);
+    } else if (error is PlatformException) {
+      sendWarning('platform_exception', 0);
+    }
   }
 
   static Future<bool> _ask(MethodChannel channel) async {

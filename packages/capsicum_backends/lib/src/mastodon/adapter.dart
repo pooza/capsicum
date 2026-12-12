@@ -364,8 +364,7 @@ class MastodonAdapter extends DecentralizedBackendAdapter
   Future<void> _loadClientFilters() async {
     if (!_isAkkoma) return;
     try {
-      final raw = await client.getV1Filters();
-      _v1Filters = [for (final json in raw) ?parseAkkomaV1Filter(json)];
+      _v1Filters = await client.getAkkomaV1Filters();
       _clientFiltersLoaded = true;
       _clientFiltersError = null;
     } catch (e) {

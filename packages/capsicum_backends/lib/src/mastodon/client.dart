@@ -7,6 +7,7 @@ import 'package:http_parser/http_parser.dart';
 
 import '../network_timeouts.dart';
 import '../rate_limit_interceptor.dart';
+import 'akkoma_filters.dart';
 
 /// `GET /api/v2/notifications` が、束ねた通知の形（Map）を返さなかった (#1251)。
 ///
@@ -1893,10 +1894,15 @@ class MastodonClient {
     return MastodonAccount.fromJson(response.data as Map<String, dynamic>);
   }
 
-  /// GET /api/v1/filters — Akkoma のフィルター（v1・#1444）。生の JSON を返す。
-  Future<List<dynamic>> getV1Filters() async {
+  /// GET /api/v1/filters — Akkoma のフィルター（v1・#1444）。
+  ///
+  /// ⚠ Akkoma 専用（本家の Mastodon は v2 の `getFilters`）。形の違う 1 件は
+  /// 読み捨てる（[parseAkkomaV1Filter]）。
+  Future<List<AkkomaV1Filter>> getAkkomaV1Filters() async {
     final response = await dio.get('/api/v1/filters');
-    return response.data as List<dynamic>;
+    final data = response.data;
+    if (data is! List) return const [];
+    return [for (final json in data) ?parseAkkomaV1Filter(json)];
   }
 
   /// GET /api/v1/akkoma/frontend_settings/pleroma-fe/:profile (#1462)
