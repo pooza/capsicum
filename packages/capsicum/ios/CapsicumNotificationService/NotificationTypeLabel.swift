@@ -74,6 +74,8 @@ enum NotificationTypeLabel {
             return "メッセージのルームに招待"
         case "exportCompleted":
             return "エクスポートが完了"
+        case "move":
+            return "アカウントの引っ越し"
         default:
             return "通知"
         }

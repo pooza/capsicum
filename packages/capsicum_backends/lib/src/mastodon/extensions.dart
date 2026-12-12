@@ -636,6 +636,9 @@ const mastodonNotificationTypeMap = <String, NotificationType>{
   // `filterableNotificationTypes`）。`supported_types[]` / `types[]` に載っても、
   // 本家は知らない名前を読み捨てる。
   'pleroma:emoji_reaction': NotificationType.reaction,
+  // Akkoma の引っ越し (#1449)。⚠ リアクションと同じく、絞り込みの候補は Akkoma
+  // のときだけ。
+  'move': NotificationType.move,
   // ⚠⚠ **`admin.sign_up` / `admin.report` はここに入れない (#1177)。**
   //
   // この表は `supported_types[]` の正本でもある（#1042）。**載せると「capsicum が
@@ -708,6 +711,7 @@ extension CapsicumMastodonNotificationExtension on MastodonNotification {
       fallbackBody: fallback?.summary,
       reaction: emoji,
       reactionUrl: emojiUrl,
+      moveTarget: target?.toCapsicum(localHost, adminRoleIds: adminRoleIds),
     );
   }
 }

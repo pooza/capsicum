@@ -1,5 +1,6 @@
 import 'package:capsicum_core/capsicum_core.dart';
 
+import '../../util/user_acct.dart';
 import '../widget/content_parser.dart';
 
 /// 書き出した対象の表示名 (#1187)。Misskey の `userExportableEntities`
@@ -48,6 +49,11 @@ String? notificationDetailText(Notification notification) {
     final text = (title != null && title.isNotEmpty) ? title : firstLine;
     if (text.isEmpty) return announcement.edited ? '（編集済み）' : null;
     return announcement.edited ? '$text（編集済み）' : text;
+  }
+  // 引っ越し先 (#1449)。⚠ これが無いと「どこへ？」が読めない。
+  if (notification.moveTarget case final target?) {
+    return '${target.displayName ?? target.username} '
+        '(@${userAcct(target)}) へ引っ越しました';
   }
   if (notification.assignedRole case final role?) {
     return role.name.isEmpty ? null : role.name;

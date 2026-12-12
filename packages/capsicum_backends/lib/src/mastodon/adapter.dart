@@ -1468,12 +1468,14 @@ class MastodonAdapter extends DecentralizedBackendAdapter
 
   // NotificationSupport
 
-  /// ⚠ 「リアクション」は Akkoma のときだけ (#1449)。本家の Mastodon には無い。
+  /// ⚠ 「リアクション」「引っ越し」は Akkoma のときだけ (#1449)。本家の Mastodon
+  /// には無い。
   @override
   Set<NotificationType> get filterableNotificationTypes => _isAkkoma
       ? mastodonFilterableNotificationTypes
       : (mastodonFilterableNotificationTypes
-          ..remove(NotificationType.reaction));
+          ..remove(NotificationType.reaction)
+          ..remove(NotificationType.move));
 
   /// このサーバーに `GET /api/v2/notifications` が無いと分かったか (#1048)。
   ///

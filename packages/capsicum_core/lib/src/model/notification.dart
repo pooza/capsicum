@@ -68,6 +68,9 @@ enum NotificationType {
   chatInvitation,
   // Misskey: エクスポートが完了した (#1177)。⚠ 投稿が付かないので読めない。
   exportCompleted,
+  // Akkoma: フォローしている人がアカウントを引っ越した (#1449)。引っ越し先は
+  // [Notification.moveTarget]。⚠ 本家の Mastodon・Misskey には無い。
+  move,
   other,
 }
 
@@ -247,6 +250,9 @@ class Notification {
   /// サーバーが載せなければ null。
   final String? followRequestMessage;
 
+  /// `type == move` のとき引っ越し先のアカウント (#1449)。それ以外は null。
+  final User? moveTarget;
+
   const Notification({
     required this.id,
     required this.type,
@@ -271,5 +277,6 @@ class Notification {
     this.failedScheduledPost,
     this.chatInvitation,
     this.followRequestMessage,
+    this.moveTarget,
   });
 }

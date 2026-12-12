@@ -38,6 +38,9 @@ class MastodonNotification {
   /// 同じく、カスタム絵文字の画像の URL (#1449)。
   final String? emojiUrl;
 
+  /// Akkoma の `move` の引っ越し先 (#1449)。それ以外は null。
+  final MastodonAccount? target;
+
   const MastodonNotification({
     required this.id,
     required this.type,
@@ -50,6 +53,7 @@ class MastodonNotification {
     this.fallback,
     this.emoji,
     this.emojiUrl,
+    this.target,
   });
 
   factory MastodonNotification.fromJson(Map<String, dynamic> json) =>

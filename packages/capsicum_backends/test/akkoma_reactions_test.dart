@@ -120,6 +120,19 @@ void main() {
       expect(n.reactionUrl, 'https://akkoma.example/emoji/blobcat.png');
     });
 
+    test('move は引っ越しの通知で、引っ越し先を持つ', () {
+      final n = MastodonNotification.fromJson({
+        'id': 'n2',
+        'type': 'move',
+        'created_at': '2026-12-12T00:00:00.000Z',
+        'account': _account('2'),
+        'target': {..._account('3'), 'acct': 'u3@new.example'},
+      }).toCapsicum('akkoma.example');
+      expect(n.type, NotificationType.move);
+      expect(n.moveTarget?.id, '3');
+      expect(n.moveTarget?.host, 'new.example');
+    });
+
     test('プッシュは「リアクション」の分類で絞れる', () {
       expect(pushAlertTypes, contains('pleroma:emoji_reaction'));
       expect(mastodonMutedAlertTypes({PushAlertCategory.reaction}), {
@@ -135,7 +148,10 @@ void main() {
       expect(reactionSupportOf(adapter), isNull);
       expect(
         adapter.filterableNotificationTypes,
-        isNot(contains(NotificationType.reaction)),
+        allOf(
+          isNot(contains(NotificationType.reaction)),
+          isNot(contains(NotificationType.move)),
+        ),
       );
     });
 

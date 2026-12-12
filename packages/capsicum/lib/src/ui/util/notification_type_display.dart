@@ -162,6 +162,11 @@ NotificationTypeDisplay notificationTypeDisplay(
         icon: Icons.download_done,
         label: '書き出しが完了',
       );
+    case NotificationType.move:
+      return const NotificationTypeDisplay(
+        icon: Icons.moving,
+        label: 'アカウントの引っ越し',
+      );
     case NotificationType.other:
       return const NotificationTypeDisplay(
         icon: Icons.notifications,
@@ -249,6 +254,9 @@ NotificationType notificationTypeFromString(String? raw) {
       return NotificationType.chatInvitation;
     case 'exportCompleted':
       return NotificationType.exportCompleted;
+    // Akkoma の引っ越し (#1449)。
+    case 'move':
+      return NotificationType.move;
     // Mastodon 4.6 Collections の被フィーチャー通知 (#741)。
     case 'added_to_collection':
       return NotificationType.addedToCollection;
