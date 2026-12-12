@@ -1,0 +1,181 @@
+import 'dart:async';
+
+import 'package:capsicum_core/capsicum_core.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../model/account.dart';
+import '../../provider/annual_report_provider.dart';
+import '../../service/sentry_op_failure.dart';
+import '../../url_helper.dart';
+import '../../util/oauth_scope_error.dart';
+import 'launch_url_toast.dart';
+import 'op_error.dart';
+
+/// 作成を待つときの問い合わせの間隔。サーバーの `Mastodon-Async-Refresh` の
+/// `retry` と同じ 2 秒。
+const annualReportPollInterval = Duration(seconds: 2);
+
+/// 作成を待つ回数の上限（2 秒 × 30 ＝ 最長 1 分）。
+const annualReportPollLimit = 30;
+
+/// まとめを開けなかった理由（利用者に見せる文）。
+class AnnualReportUnavailable implements Exception {
+  const AnnualReportUnavailable(this.message);
+
+  final String message;
+
+  @override
+  String toString() => 'AnnualReportUnavailable($message)';
+}
+
+/// [year] のまとめの共有ページの URL を求める (#1467)。
+///
+/// - `available` → URL を引く
+/// - `eligible` → 作成を依頼して、`available` になるまで待つ
+/// - `generating` → `available` になるまで待つ
+/// - `ineligible` / 口が無い → [AnnualReportUnavailable]
+///
+/// [isCancelled] が true を返したら、待つのをやめて null を返す。
+/// [wait] はテストで待ち時間を飛ばすために差し替える。
+Future<Uri?> resolveAnnualReportUrl(
+  AnnualReportSupport support,
+  int year, {
+  bool Function()? isCancelled,
+  Future<void> Function(Duration)? wait,
+}) async {
+  final delay = wait ?? Future<void>.delayed;
+  var state = await support.getAnnualReportState(year);
+  if (state == AnnualReportState.eligible) {
+    await support.generateAnnualReport(year);
+    state = AnnualReportState.generating;
+  }
+  var polls = 0;
+  while (state != AnnualReportState.available) {
+    if (state == null || state == AnnualReportState.ineligible) {
+      throw const AnnualReportUnavailable('今は Wrapstodon を見られません');
+    }
+    if (polls >= annualReportPollLimit) {
+      throw const AnnualReportUnavailable(
+        'Wrapstodon の作成に時間がかかっています。しばらくしてから、もう一度開いてください',
+      );
+    }
+    if (isCancelled?.call() ?? false) return null;
+    await delay(annualReportPollInterval);
+    if (isCancelled?.call() ?? false) return null;
+    polls++;
+    state = await support.getAnnualReportState(year);
+  }
+  final url = await support.getAnnualReportShareUrl(year);
+  if (url == null) {
+    throw const AnnualReportUnavailable('Wrapstodon の URL を取得できませんでした');
+  }
+  return url;
+}
+
+/// [account] の今年の Wrapstodon をブラウザで開く (#1467)。ドロワー・メニュー
+/// バーの項目と、「年間まとめ」の通知のタップから呼ぶ。
+///
+/// ⚠ **開くたびに API から URL を取り直す。**Web はホームのお知らせ枠を閉じると
+/// 二度と開けなくなる。capsicum には URL を持たせない。
+///
+/// ⚠ **既読（`POST /:year/read`）は送らない。**Web のお知らせ枠が消える。
+///
+/// ⚠ 共有ページ（`/@user/wrapstodon/…`）は**本文のリンクの処理に通さない**。
+/// `/@user` の形なのでプロフィールとしてアプリ内で開かれうる。
+Future<void> openAnnualReport(BuildContext context, Account account) async {
+  final adapter = account.adapter;
+  if (adapter is! AnnualReportSupport) return;
+  final support = adapter as AnnualReportSupport;
+  final year = annualReportYear();
+  // ⚠ ref ではなくコンテナを先に捕まえる。通知のタイルから呼ぶと、待つ間に
+  // タイルが破棄されうる（破棄後の ref は使えない）。
+  final container = ProviderScope.containerOf(context, listen: false);
+  final messenger = ScaffoldMessenger.of(context);
+  final navigator = Navigator.of(context, rootNavigator: true);
+
+  var cancelled = false;
+  var dialogOpen = true;
+  unawaited(
+    showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      useRootNavigator: true,
+      builder: (ctx) => AlertDialog(
+        content: Row(
+          children: [
+            const SizedBox(
+              width: 24,
+              height: 24,
+              child: CircularProgressIndicator(strokeWidth: 3),
+            ),
+            const SizedBox(width: 16),
+            Expanded(child: Text('Wrapstodon $year を準備しています…')),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () {
+              cancelled = true;
+              Navigator.of(ctx).pop();
+            },
+            child: const Text('キャンセル'),
+          ),
+        ],
+      ),
+    ).whenComplete(() {
+      // 戻るボタンで閉じられたときも、待つのをやめる。
+      cancelled = true;
+      dialogOpen = false;
+    }),
+  );
+
+  void closeDialog() {
+    if (dialogOpen) {
+      dialogOpen = false;
+      navigator.pop();
+    }
+  }
+
+  Uri? url;
+  try {
+    url = await resolveAnnualReportUrl(
+      support,
+      year,
+      isCancelled: () => cancelled,
+    );
+  } on AnnualReportUnavailable catch (e) {
+    closeDialog();
+    messenger.showSnackBar(SnackBar(content: Text(e.message)));
+    return;
+  } catch (e, st) {
+    closeDialog();
+    final scope = isOAuthScopeError(e);
+    if (!scope) {
+      reportOpFailure(
+        tagKey: 'annual_report.op',
+        operation: 'open',
+        error: e,
+        stackTrace: st,
+        account: account,
+      );
+    }
+    messenger.showSnackBar(
+      SnackBar(
+        content: Text(
+          scope
+              ? oauthScopeErrorMessage
+              : 'Wrapstodon を開けませんでした\n${summarizeOpError(e)}',
+        ),
+      ),
+    );
+    return;
+  } finally {
+    // 作成を依頼したあとは状態が変わっているので、項目の出し分けを引き直す。
+    container.invalidate(annualReportStateProvider(account.key.toStorageKey()));
+  }
+  if (cancelled || url == null) return;
+  closeDialog();
+  if (!context.mounted) return;
+  await launchUrlOrToast(context, url, mode: LaunchMode.externalApplication);
+}

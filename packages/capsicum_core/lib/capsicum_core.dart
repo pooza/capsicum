@@ -50,6 +50,7 @@ export 'src/social/capabilities.dart';
 // Feature interfaces
 export 'src/social/interfaces/achievement_support.dart';
 export 'src/social/interfaces/announcement_support.dart';
+export 'src/social/interfaces/annual_report_support.dart';
 export 'src/social/interfaces/antenna_support.dart';
 export 'src/social/interfaces/avatar_decoration_support.dart';
 export 'src/social/interfaces/bookmark_support.dart';

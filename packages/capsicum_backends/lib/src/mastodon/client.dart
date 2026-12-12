@@ -1375,6 +1375,38 @@ class MastodonClient {
     return (data['count'] as num?)?.toInt() ?? 0;
   }
 
+  /// GET /api/v1/annual_reports/:year/state (#1467)
+  ///
+  /// `available` / `eligible` / `generating` / `ineligible` のどれか。
+  Future<String?> getAnnualReportState(int year) async {
+    final response = await dio.get('/api/v1/annual_reports/$year/state');
+    final data = response.data;
+    if (data is! Map<String, dynamic>) return null;
+    return data['state'] as String?;
+  }
+
+  /// POST /api/v1/annual_reports/:year/generate (#1467)
+  ///
+  /// 202 で返り、作成は非同期。作成済み・期間外なら空の 200。
+  Future<void> generateAnnualReport(int year) async {
+    await dio.post('/api/v1/annual_reports/$year/generate');
+  }
+
+  /// GET /api/v1/annual_reports/:year の `annual_reports[].share_url` (#1467)
+  Future<String?> getAnnualReportShareUrl(int year) async {
+    final response = await dio.get('/api/v1/annual_reports/$year');
+    final data = response.data;
+    if (data is! Map<String, dynamic>) return null;
+    final reports = data['annual_reports'];
+    if (reports is! List) return null;
+    for (final report in reports) {
+      if (report is! Map<String, dynamic>) continue;
+      if ((report['year'] as num?)?.toInt() != year) continue;
+      return report['share_url'] as String?;
+    }
+    return null;
+  }
+
   /// POST /api/v1/reports
   ///
   /// ⚠⚠ **[forward] を送らないと、リモートの相手のサーバーへは届かない**

@@ -13,6 +13,7 @@ import '../../provider/server_config_provider.dart';
 import '../../service/tco_resolver.dart';
 import '../../util/emoji_url.dart';
 import '../../util/notification_filter.dart';
+import '../util/annual_report_link.dart';
 import '../util/deck_navigation.dart';
 import '../util/fediverse_link.dart';
 import '../util/hashtag_actions.dart';
@@ -172,6 +173,14 @@ class _NotificationTileState extends ConsumerState<NotificationTile> {
     );
   }
 
+  /// 年間まとめを開く (#1467)。実績と同じく自分宛てなので、対象は現在の
+  /// アカウント（デッキのカラムではそのカラムのアカウント）。
+  void _openAnnualReport(BuildContext context) {
+    final account = ref.read(currentAccountProvider);
+    if (account == null) return;
+    unawaited(openAnnualReport(context, account));
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -223,6 +232,10 @@ class _NotificationTileState extends ConsumerState<NotificationTile> {
           // 1 往復になる）。
           : notification.export != null
           ? () => unawaited(_openExportedFile(context, notification.export!))
+          // 年間まとめ (#1467): ドロワーの「Wrapstodon」と同じ処理で開く
+          // （作成済みでなければ作成を依頼して待つ）。
+          : notification.type == NotificationType.annualReport
+          ? () => _openAnnualReport(context)
           // 関係の切断・モデレーション警告 (#1084): 対応する画面が capsicum に
           // 無いので、WebUI の「詳細を確認」と同じページをブラウザで開く。
           : moderationUri != null

@@ -130,6 +130,9 @@ class MastodonAdapter extends DecentralizedBackendAdapter
         LocalOnlyPostSupport,
         AnnouncementSupport,
         AnnouncementReactionSupport,
+        // 年間まとめ（Wrapstodon）への導線 (#1467)。口が無いサーバー（古い
+        // Mastodon・Akkoma）では状態が null になり、項目が出ない。
+        AnnualReportSupport,
         FollowSupport,
         FollowRequestSupport,
         NotificationSupport,
@@ -1269,6 +1272,47 @@ class MastodonAdapter extends DecentralizedBackendAdapter
   @override
   Future<void> removeAnnouncementReaction(String id, String name) =>
       client.deleteAnnouncementReaction(id, name);
+
+  // AnnualReportSupport (#1467)
+
+  @override
+  Future<AnnualReportState?> getAnnualReportState(int year) async {
+    final String? raw;
+    try {
+      raw = await client.getAnnualReportState(year);
+    } on DioException catch (e) {
+      // ⚠ 口が無い・使えないと読むのは 4xx の決まった値と 501 だけ（古い
+      // Mastodon・Akkoma は 404）。401 / 429 / 5xx は一時的な失敗なので投げる。
+      final status = e.response?.statusCode;
+      if (status == 400 ||
+          status == 403 ||
+          status == 404 ||
+          status == 422 ||
+          status == 501) {
+        return null;
+      }
+      rethrow;
+    }
+    return switch (raw) {
+      'available' => AnnualReportState.available,
+      'eligible' => AnnualReportState.eligible,
+      'generating' => AnnualReportState.generating,
+      'ineligible' => AnnualReportState.ineligible,
+      // 知らない値（将来の追加）は出さない側に倒す。
+      _ => null,
+    };
+  }
+
+  @override
+  Future<void> generateAnnualReport(int year) =>
+      client.generateAnnualReport(year);
+
+  @override
+  Future<Uri?> getAnnualReportShareUrl(int year) async {
+    final raw = await client.getAnnualReportShareUrl(year);
+    if (raw == null || raw.isEmpty) return null;
+    return Uri.tryParse(raw);
+  }
 
   // FollowSupport
 
