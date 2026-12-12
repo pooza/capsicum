@@ -106,7 +106,7 @@ WebUI 基準で「やる側はあるが見る側が無い」（#991 の形）と
 
 1. **bug は v2.17 で直す**: B1 + L（[#1440](https://github.com/pooza/capsicum/issues/1440)）・B2 / B3（[#1441](https://github.com/pooza/capsicum/issues/1441)）・B6（[#1442](https://github.com/pooza/capsicum/issues/1442)）・B7（[#1443](https://github.com/pooza/capsicum/issues/1443)）・B9（[#1446](https://github.com/pooza/capsicum/issues/1446)）・B10（[#1447](https://github.com/pooza/capsicum/issues/1447)）
 2. **R（リアクション一式・B4 / B5 を含む）は v2.18 の主**（[#1449](https://github.com/pooza/capsicum/issues/1449)）、**C（書式）は v2.19 の主**（[#1450](https://github.com/pooza/capsicum/issues/1450)）
-3. **B8 は読み込みだけ当てる**（[#1444](https://github.com/pooza/capsicum/issues/1444)・v2.17）。**編集は on-hold**（[#1445](https://github.com/pooza/capsicum/issues/1445)・再開の合図は Akkoma の利用者の要望）
+3. **B8 は読み込みだけ当てる**（[#1444](https://github.com/pooza/capsicum/issues/1444)・v2.17）。**編集は v2.18 で載せた**（[#1445](https://github.com/pooza/capsicum/issues/1445)・12-09 に on-hold を外した。akkoma-fe に作る画面が無いため。編集の画面を 1 件 1 語の形に絞って使う）
 4. **RV は送る**（[#1448](https://github.com/pooza/capsicum/issues/1448)・v2.17）
 5. **§6 の Mastodon にも効くもの**は末尾の枠（v2.19）へ: 編集履歴（[#1454](https://github.com/pooza/capsicum/issues/1454)）・ドメインブロック（[#1455](https://github.com/pooza/capsicum/issues/1455)）。フォロワーを外す・個人メモ・おすすめユーザーは起票しない（要望が出てから）
 
