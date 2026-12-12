@@ -1,5 +1,4 @@
-import 'package:capsicum_backends/capsicum_backends.dart'
-    show isAkkomaFamily, knownSoftwareName;
+import 'package:capsicum_backends/capsicum_backends.dart' show MastodonAdapter;
 import 'package:capsicum_core/capsicum_core.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -113,20 +112,28 @@ class _FilterListScreenState extends ConsumerState<FilterListScreen> {
                     // いないように読める。作る・変えるは #1445（v2.18）。
                     //
                     // ⚠⚠ **「Web で作った」と書かない。**akkoma-fe には
-                    // `/api/v1/filters` を作る画面が無く、設定の「単語フィルタ」は
-                    // Web 側の設定（`muteWords`）で、ここでは読んでいない。
-                    // 「Web で作って」と案内すると、作っても効かない
-                    // （v2.17 の確かめで踏んだ）。
-                    final host = ref.read(currentAccountProvider)?.key.host;
-                    if (host != null &&
-                        isAkkomaFamily(knownSoftwareName(host))) {
+                    // `/api/v1/filters` を作る画面が無い。設定の「単語フィルタ」
+                    // （`muteWords`）は #1462 で読むようにした。
+                    //
+                    // ⚠ 出すかどうかはアダプタに「当てているか」を聞く (#1461)。
+                    // 以前は host の判定だけで、読み込めていなくても出ていた。
+                    //
+                    // ⚠ 単語フィルタは、akkoma-fe が欄を変えただけではサーバーへ
+                    // 上げない（ほかの設定を変えたとき・全般タブで同期したときだけ）
+                    // ので、入れた直後の語が無いことがある → 案内する
+                    // （2026-12-12 pooza・上流には頼まない）。
+                    final adapter = ref.read(currentAdapterProvider);
+                    if (adapter is MastodonAdapter &&
+                        adapter.appliesClientFilters) {
                       return const Center(
                         child: Padding(
                           padding: EdgeInsets.all(24),
                           child: Text(
-                            'このサーバーに登録されているフィルターを読み込んで、'
-                            '表示に当てています。この画面ではまだ作成・変更できません。\n'
-                            'Web の設定の「単語フィルタ」は、まだ読み込んでいません。',
+                            'このサーバーに登録されているフィルターと、Web の設定の'
+                            '「単語フィルタ」を読み込んで、表示に当てています。'
+                            'この画面ではまだ作成・変更できません。\n'
+                            'Web で変えた単語フィルタは、Web の設定がサーバーに'
+                            '同期されてから、capsicum を起動し直すと反映されます。',
                             textAlign: TextAlign.center,
                           ),
                         ),

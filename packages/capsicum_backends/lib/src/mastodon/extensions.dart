@@ -254,6 +254,10 @@ extension CapsicumMastodonStatusExtension on MastodonStatus {
             ...akkomaFilterMatches(
               content: shown.content,
               spoilerText: shown.spoilerText,
+              // 単語フィルタ（#1462）は画像の説明文も照らす（akkoma-fe と同じ）。
+              descriptions: [
+                for (final a in shown.mediaAttachments) ?a.description,
+              ],
               filters: clientFilters,
               now: now ?? DateTime.now(),
             ),

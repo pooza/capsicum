@@ -365,12 +365,65 @@ class MastodonAdapter extends DecentralizedBackendAdapter
     if (!_isAkkoma) return;
     try {
       final raw = await client.getV1Filters();
-      _clientFilters = [for (final json in raw) ?parseAkkomaV1Filter(json)];
+      _v1Filters = [for (final json in raw) ?parseAkkomaV1Filter(json)];
       _clientFiltersLoaded = true;
       _clientFiltersError = null;
     } catch (e) {
       // 読めなければ前の値のまま。
       _clientFiltersError = e;
+    }
+    // ⚠ 単語フィルタは別に読む（片方の失敗でもう片方を止めない）。
+    final muteWords = await _loadMuteWords();
+    if (muteWords != null) {
+      _muteWords = muteWords;
+      _muteWordsLoaded = true;
+    }
+    _clientFilters = [..._v1Filters, ..._muteWords];
+  }
+
+  bool _muteWordsLoaded = false;
+
+  /// 端末側でフィルターを当てているか (#1461)。Akkoma で、v1 のフィルターか
+  /// 単語フィルタのどちらかを読めたとき true。
+  ///
+  /// ⚠ フィルターの画面の「表示に当てています」はこれで出す。以前は host の判定
+  /// （Akkoma か）だけで出していて、読み込めていなくても「当てています」と出た。
+  bool get appliesClientFilters =>
+      _isAkkoma && (_clientFiltersLoaded || _muteWordsLoaded);
+
+  /// v1 のフィルター（`/api/v1/filters`・#1444）。
+  List<AkkomaV1Filter> _v1Filters = const [];
+
+  /// akkoma-fe の「単語フィルタ」（#1462）。
+  List<AkkomaV1Filter> _muteWords = const [];
+
+  /// akkoma-fe の単語フィルタの語の数 (#1462)。フィルターの画面の案内に使う。
+  int get akkomaMuteWordCount => _muteWords.length;
+
+  /// akkoma-fe の「単語フィルタ」を読む (#1462)。読めなければ null（前の値を残す）。
+  ///
+  /// ⚠ プロファイルは `default` を読む。無ければ、プロファイルが 1 つしか無い
+  /// ときだけそれを読む（2026-12-12 pooza）。どれを使うかはブラウザごとに決まって
+  /// いて、capsicum からは分からない。
+  /// ⚠ API の約束が無い（akkoma-fe の内部の形）ので、形が違えば空として扱う。
+  Future<List<AkkomaV1Filter>?> _loadMuteWords() async {
+    try {
+      return parseAkkomaMuteWords(
+        await client.getAkkomaFrontendSettingsProfile('default'),
+      );
+    } on DioException catch (e) {
+      if (e.response?.statusCode != 404) return null;
+    } catch (_) {
+      return null;
+    }
+    try {
+      final names = await client.listAkkomaFrontendSettingsProfiles();
+      if (names.length != 1) return const [];
+      return parseAkkomaMuteWords(
+        await client.getAkkomaFrontendSettingsProfile(names.single),
+      );
+    } catch (_) {
+      return null;
     }
   }
 

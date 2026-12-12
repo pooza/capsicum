@@ -1899,6 +1899,33 @@ class MastodonClient {
     return response.data as List<dynamic>;
   }
 
+  /// GET /api/v1/akkoma/frontend_settings/pleroma-fe/:profile (#1462)
+  ///
+  /// akkoma-fe の設定プロファイル（`{settings, version}`）。⚠ 無ければ 404。
+  Future<Object?> getAkkomaFrontendSettingsProfile(String profile) async {
+    final response = await dio.get(
+      '/api/v1/akkoma/frontend_settings/pleroma-fe/'
+      '${Uri.encodeComponent(profile)}',
+    );
+    return response.data;
+  }
+
+  /// GET /api/v1/akkoma/frontend_settings/pleroma-fe (#1462)
+  ///
+  /// akkoma-fe の設定プロファイルの名前の一覧（`[{name, version}]`）。
+  Future<List<String>> listAkkomaFrontendSettingsProfiles() async {
+    final response = await dio.get(
+      '/api/v1/akkoma/frontend_settings/pleroma-fe',
+    );
+    final data = response.data;
+    if (data is! List) return const [];
+    return [
+      for (final p in data)
+        if (p is Map<String, dynamic> && p['name'] is String)
+          p['name'] as String,
+    ];
+  }
+
   /// Akkoma でアイコン・ヘッダーを既定へ戻す (#1447)。
   ///
   /// ⚠ Akkoma には `DELETE /api/v1/profile/*` が無い（404）。代わりに

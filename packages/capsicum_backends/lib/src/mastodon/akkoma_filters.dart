@@ -18,16 +18,79 @@ class AkkomaV1Filter {
   final bool irreversible;
   final DateTime? expiresAt;
 
+  /// akkoma-fe の「単語フィルタ」（Web の設定の `muteWords`）から作ったものか
+  /// (#1462)。⚠ v1 のフィルターとは照らし方が違う（[akkomaMuteWordPattern]・
+  /// 画像の説明文も見る・適用先の区別なし）。
+  final bool muteWord;
+
   const AkkomaV1Filter({
     required this.phrase,
     required this.contexts,
     this.wholeWord = false,
     this.irreversible = false,
     this.expiresAt,
+    this.muteWord = false,
   });
 
   bool isExpiredAt(DateTime now) =>
       expiresAt != null && !expiresAt!.isAfter(now);
+}
+
+/// 単語フィルタで当たったときの題 (#1462)。⚠ 当たった語そのものは見せない
+/// （畳んだタイルに出すと、隠したい語が見えてしまう）。
+const akkomaMuteWordTitle = '単語フィルタ';
+
+/// akkoma-fe の設定プロファイル（`GET /api/v1/akkoma/frontend_settings/
+/// pleroma-fe/:profile` の応答）から、単語フィルタを読む (#1462)。
+///
+/// ⚠⚠ **API の約束が無い**（akkoma-fe の内部の状態をそのまま保存した形）。
+/// 形が違えば空を返す（黙って何もしない）。
+///
+/// - `muteWords`: 文字列の配列（空白だけの語は捨てる）
+/// - `hideFilteredStatuses`: true なら当たった投稿を落とす。既定（false）は
+///   akkoma-fe と同じく畳んで、開けるようにする
+List<AkkomaV1Filter> parseAkkomaMuteWords(Object? json) {
+  if (json is! Map<String, dynamic>) return const [];
+  final settings = json['settings'];
+  if (settings is! Map<String, dynamic>) return const [];
+  final words = settings['muteWords'];
+  if (words is! List) return const [];
+  final hide = settings['hideFilteredStatuses'] == true;
+  return [
+    for (final word in words)
+      if (word is String && word.trim().isNotEmpty)
+        AkkomaV1Filter(
+          phrase: word.trim(),
+          contexts: FilterContext.values.toSet(),
+          irreversible: hide,
+          muteWord: true,
+        ),
+  ];
+}
+
+/// 単語フィルタの語を探す正規表現 (#1462)。akkoma-fe と同じく、部分一致・
+/// 大文字小文字を区別しない。`/…/` の形は正規表現として読む。⚠ 正規表現として
+/// 読めなければ null（当てない）。
+///
+/// ⚠ 投稿を変換するたびに呼ばれるので、語ごとに覚えておく。
+RegExp? akkomaMuteWordPattern(String word) =>
+    _muteWordPatterns.putIfAbsent(word, () => _compileMuteWord(word));
+
+final _muteWordPatterns = <String, RegExp?>{};
+
+RegExp? _compileMuteWord(String word) {
+  if (word.length > 2 && word.startsWith('/') && word.endsWith('/')) {
+    try {
+      return RegExp(
+        word.substring(1, word.length - 1),
+        caseSensitive: false,
+        unicode: true,
+      );
+    } on FormatException {
+      return null;
+    }
+  }
+  return RegExp(RegExp.escape(word), caseSensitive: false, unicode: true);
 }
 
 /// `GET /api/v1/filters` の 1 件を読む。形が違えば null（読み捨てる）。
@@ -88,9 +151,14 @@ String akkomaFilterText(String html) => html
 ///
 /// ⚠ 当たったら「警告」（タップで開ける）にする。⚠ `irreversible` は「隠す」
 /// （サーバーが落とさなかった画面でも、利用者が「投稿ごと落とす」を選んだ語）。
+///
+/// 単語フィルタ（[AkkomaV1Filter.muteWord]・#1462）は、[descriptions]（画像の
+/// 説明文）も照らし、適用先を問わず（`contexts: null`）、題は
+/// [akkomaMuteWordTitle] にする。⚠ 単語フィルタはいくつ当たっても 1 件にまとめる。
 List<FilterMatch> akkomaFilterMatches({
   required String content,
   String? spoilerText,
+  Iterable<String> descriptions = const [],
   required List<AkkomaV1Filter> filters,
   required DateTime now,
 }) {
@@ -99,14 +167,38 @@ List<FilterMatch> akkomaFilterMatches({
     if (spoilerText != null && spoilerText.isNotEmpty) spoilerText,
     akkomaFilterText(content),
   ].join('\n');
-  return [
-    for (final filter in filters)
-      if (!filter.isExpiredAt(now) &&
-          akkomaFilterPattern(filter).hasMatch(text))
+  final withDescriptions = [
+    text,
+    for (final d in descriptions)
+      if (d.isNotEmpty) d,
+  ].join('\n');
+  FilterAction? muteWordAction;
+  final matches = <FilterMatch>[];
+  for (final filter in filters) {
+    if (filter.muteWord) {
+      if (muteWordAction == FilterAction.hide) continue;
+      if (akkomaMuteWordPattern(filter.phrase)?.hasMatch(withDescriptions) ??
+          false) {
+        muteWordAction = filter.irreversible
+            ? FilterAction.hide
+            : FilterAction.warn;
+      }
+      continue;
+    }
+    if (!filter.isExpiredAt(now) &&
+        akkomaFilterPattern(filter).hasMatch(text)) {
+      matches.add(
         FilterMatch(
           action: filter.irreversible ? FilterAction.hide : FilterAction.warn,
           title: filter.phrase,
           contexts: filter.contexts,
         ),
+      );
+    }
+  }
+  return [
+    ...matches,
+    if (muteWordAction != null)
+      FilterMatch(action: muteWordAction, title: akkomaMuteWordTitle),
   ];
 }
