@@ -103,6 +103,9 @@ void main() {
 
     test('タグと文字参照を落としてから照らす・CW も見る', () {
       expect(_matches('<p>a &amp; b</p>', [_filter('a & b')]), hasLength(1));
+      // #1461: 数値参照と &nbsp; も戻す。
+      expect(_matches('<p>&#12493;タ</p>', [_filter('ネタ')]), hasLength(1));
+      expect(_matches('<p>a&nbsp;b</p>', [_filter('a b')]), hasLength(1));
       expect(
         _matches('<p>本文</p>', [_filter('ネタバレ')], cw: 'ネタバレあり'),
         hasLength(1),

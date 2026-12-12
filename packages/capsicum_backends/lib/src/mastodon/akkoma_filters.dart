@@ -1,4 +1,5 @@
 import 'package:capsicum_core/capsicum_core.dart';
+import 'package:html_unescape/html_unescape_small.dart';
 
 /// Akkoma のフィルター 1 つ（v1 の `/api/v1/filters`・#1444）。
 ///
@@ -134,18 +135,21 @@ RegExp akkomaFilterPattern(AkkomaV1Filter filter) {
   return RegExp(pattern, caseSensitive: false, unicode: true);
 }
 
-/// 照らし合わせる文字列にする（タグを落とし、基本の文字参照を戻す）。
-String akkomaFilterText(String html) => html
-    .replaceAll(RegExp(r'<br\s*/?>', caseSensitive: false), '\n')
-    .replaceAll(RegExp(r'</p>', caseSensitive: false), '\n')
-    .replaceAll(RegExp(r'<[^>]*>'), '')
-    .replaceAll('&lt;', '<')
-    .replaceAll('&gt;', '>')
-    .replaceAll('&quot;', '"')
-    .replaceAll('&#39;', "'")
-    .replaceAll('&apos;', "'")
-    .replaceAll('&nbsp;', ' ')
-    .replaceAll('&amp;', '&');
+/// 照らし合わせる文字列にする（タグを落とし、文字参照を戻す）。
+///
+/// ⚠ 文字参照は `html_unescape` で戻す（アプリ側の `stripHtml` と同じ部品・
+/// #1461）。以前は基本の 7 つだけを自前で戻していて、数値参照（`&#12354;`）を
+/// 戻せなかった。⚠ `&nbsp;` は普通の空白にする（語の間の空白で当てるため）。
+String akkomaFilterText(String html) => _unescape
+    .convert(
+      html
+          .replaceAll(RegExp(r'<br\s*/?>', caseSensitive: false), '\n')
+          .replaceAll(RegExp(r'</p>', caseSensitive: false), '\n')
+          .replaceAll(RegExp(r'<[^>]*>'), ''),
+    )
+    .replaceAll(' ', ' ');
+
+final _unescape = HtmlUnescape();
 
 /// 本文・CW に当たったフィルター (#1444)。期限切れは当てない。
 ///
