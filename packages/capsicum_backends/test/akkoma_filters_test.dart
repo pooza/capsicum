@@ -40,6 +40,13 @@ List<FilterMatch> _matches(
   now: _now,
 );
 
+/// ログインしている自分。⚠ 投稿の作者（id 1）と別の id にする。同じだと自分の
+/// 投稿になり、フィルターが当たらない（#1463）。
+Map<String, dynamic> _me() => {
+  ...(_status('')['account'] as Map<String, dynamic>),
+  'id': '99',
+};
+
 Map<String, dynamic> _status(String content, {Map<String, dynamic>? reblog}) =>
     {
       'id': '1',
@@ -177,7 +184,7 @@ void main() {
     await _remember('akkoma-filters.example', 'akkoma');
     final adapter = await MastodonAdapter.create('akkoma-filters.example');
     adapter.client.dio.httpClientAdapter = _Routes({
-      '/api/v1/accounts/verify_credentials': _status('')['account'],
+      '/api/v1/accounts/verify_credentials': _me(),
       '/api/v1/filters': [
         {
           'id': '1',
@@ -203,7 +210,7 @@ void main() {
   // その起動のあいだフィルターが効かなかった。
   group('判別より先に自分を読んだとき（起動時の復元）', () {
     Map<String, Object> routes() => {
-      '/api/v1/accounts/verify_credentials': _status('')['account'],
+      '/api/v1/accounts/verify_credentials': _me(),
       '/api/v1/filters': [
         {
           'id': '1',
@@ -258,7 +265,7 @@ void main() {
     await _remember(host, 'akkoma');
     final adapter = await MastodonAdapter.create(host);
     adapter.client.dio.httpClientAdapter = _Routes({
-      '/api/v1/accounts/verify_credentials': _status('')['account'],
+      '/api/v1/accounts/verify_credentials': _me(),
       '/api/v1/filters': [
         {
           'id': '1',

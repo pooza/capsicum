@@ -233,20 +233,31 @@ extension CapsicumMastodonStatusExtension on MastodonStatus {
     bool pinned = false,
     Set<String> adminRoleIds = const {},
     List<AkkomaV1Filter> clientFilters = const [],
+    // ⚠ 省略できるのはテストのため。lib の呼び出しは全部渡している（#1463 で
+    // いったん必須にして、解析のエラーで洗い出した）。
+    String? selfAccountId,
     DateTime? now,
   }) {
     // ⚠ Akkoma はサーバーがフィルターを当てないので、端末で本文と照らす (#1444)。
     // ブーストの外側は本文が空なので、中身で照らす（一覧から落とす判定は外側を見る）。
     final shown = reblog ?? this;
-    final filterMatches = [
-      ..._parseFilterMatches(filtered),
-      ...akkomaFilterMatches(
-        content: shown.content,
-        spoilerText: shown.spoilerText,
-        filters: clientFilters,
-        now: now ?? DateTime.now(),
-      ),
-    ];
+    // ⚠ 自分の投稿にはフィルターを当てない (#1463)。サーバーは自分の投稿にも
+    // `filtered` を返すが、Mastodon の Web は作者が自分なら当てない
+    // （`accountReblog || accountBase` ＝ ブーストなら中身の作者で見る）。
+    // akkoma-fe も自分の投稿は隠さない。⚠ ブーストの外側が自分で中身が他人なら
+    // 当てる（中身で判断する）。
+    final ownPost = selfAccountId != null && shown.account.id == selfAccountId;
+    final filterMatches = ownPost
+        ? const <FilterMatch>[]
+        : [
+            ..._parseFilterMatches(filtered),
+            ...akkomaFilterMatches(
+              content: shown.content,
+              spoilerText: shown.spoilerText,
+              filters: clientFilters,
+              now: now ?? DateTime.now(),
+            ),
+          ];
     final quoteResult = _parseQuoteResult(
       quote,
       localHost,
@@ -275,6 +286,7 @@ extension CapsicumMastodonStatusExtension on MastodonStatus {
         localHost,
         adminRoleIds: adminRoleIds,
         clientFilters: clientFilters,
+        selfAccountId: selfAccountId,
         now: now,
       ),
       quote: quoteResult?.post,
@@ -603,6 +615,7 @@ extension CapsicumMastodonNotificationExtension on MastodonNotification {
     String localHost, {
     Set<String> adminRoleIds = const {},
     List<AkkomaV1Filter> clientFilters = const [],
+    String? selfAccountId,
   }) {
     return Notification(
       id: id,
@@ -615,6 +628,7 @@ extension CapsicumMastodonNotificationExtension on MastodonNotification {
         localHost,
         adminRoleIds: adminRoleIds,
         clientFilters: clientFilters,
+        selfAccountId: selfAccountId,
       ),
       collection: collection?.toCapsicum(),
       severance: event?.toCapsicum(),
@@ -637,6 +651,7 @@ extension CapsicumMastodonNotificationGroupExtension
     required Map<String, MastodonAccount> accounts,
     required Map<String, MastodonStatus> statuses,
     Set<String> adminRoleIds = const {},
+    String? selfAccountId,
   }) {
     // ⚠⚠ **v2 のグループに `created_at` は無い。**時刻はこれだけなので、
     // 無ければこのグループは並べ替えも相対時刻も出せない。`_safeConvert` に
@@ -672,6 +687,7 @@ extension CapsicumMastodonNotificationGroupExtension
       post: statuses[statusId]?.toCapsicum(
         localHost,
         adminRoleIds: adminRoleIds,
+        selfAccountId: selfAccountId,
       ),
       collection: collection?.toCapsicum(),
       severance: event?.toCapsicum(),

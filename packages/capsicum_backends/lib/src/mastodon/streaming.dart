@@ -187,6 +187,7 @@ class MastodonStreaming with ReconnectTuning, StreamConnectionStateReporter {
     this.channelFactory,
     this.akkoma = false,
     this.clientFilters,
+    this.selfAccountId,
   });
 
   /// Akkoma 系のサーバーか (#1441)。張れない購読が違う（[mastodonCanStream]）。
@@ -194,6 +195,10 @@ class MastodonStreaming with ReconnectTuning, StreamConnectionStateReporter {
 
   /// Akkoma のフィルター (#1444)。⚠ 読み直しが届くよう、値ではなく取り出し方で持つ。
   final List<AkkomaV1Filter> Function()? clientFilters;
+
+  /// 自分のアカウントの id (#1463)。自分の投稿にフィルターを当てないため。
+  /// ⚠ [clientFilters] と同じく取り出し方で持つ。
+  final String? Function()? selfAccountId;
 
   Stream<Post> connect(TabType tab) {
     // 対応する stream を持たないタブは購読しない (#793 / #1098)。既定の 'user'
@@ -342,6 +347,7 @@ class MastodonStreaming with ReconnectTuning, StreamConnectionStateReporter {
           host,
           adminRoleIds: adminRoleIds,
           clientFilters: clientFilters?.call() ?? const [],
+          selfAccountId: selfAccountId?.call(),
         ),
       );
     } catch (e, st) {

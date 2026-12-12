@@ -318,6 +318,11 @@ class MastodonAdapter extends DecentralizedBackendAdapter
   /// アカウントのフィルターを混ぜない）。
   List<AkkomaV1Filter> _clientFilters = const [];
 
+  /// 自分のアカウントの id (#1463)。自分の投稿にフィルターを当てないために、
+  /// 投稿を変換するとき渡す。⚠ [getMyself] とログインで覚える（どちらも
+  /// タイムラインより先に通る）。覚える前（null）は従来どおり当てる。
+  String? _selfAccountId;
+
   /// このセッションでフィルターを読めたか (#1444)。
   bool _clientFiltersLoaded = false;
 
@@ -369,6 +374,7 @@ class MastodonAdapter extends DecentralizedBackendAdapter
   Future<User> getMyself() async {
     final account = await client.verifyCredentials();
     _learnAdminRoles(account);
+    _selfAccountId = account.id;
     final user = account.toCapsicum(host, adminRoleIds: _adminRoleIds);
     if (user.defaultLocalOnly) _sawLocalVisibility = true;
     // ⚠ セッションの開始（と自分の取り直し）で読む。タイムラインより先に呼ばれる。
@@ -409,6 +415,7 @@ class MastodonAdapter extends DecentralizedBackendAdapter
         host,
         adminRoleIds: _adminRoleIds,
         clientFilters: _clientFilters,
+        selfAccountId: _selfAccountId,
       ),
       (s) => s.id,
     ).results;
@@ -445,6 +452,7 @@ class MastodonAdapter extends DecentralizedBackendAdapter
         pinned: true,
         adminRoleIds: _adminRoleIds,
         clientFilters: _clientFilters,
+        selfAccountId: _selfAccountId,
       ),
       (s) => s.id,
     ).results;
@@ -459,6 +467,7 @@ class MastodonAdapter extends DecentralizedBackendAdapter
         host,
         adminRoleIds: _adminRoleIds,
         clientFilters: _clientFilters,
+        selfAccountId: _selfAccountId,
       );
     } catch (_) {
       // 版差で形が違っても、サーバー側では再投稿は成功している。素通しして
@@ -520,6 +529,7 @@ class MastodonAdapter extends DecentralizedBackendAdapter
         host,
         adminRoleIds: _adminRoleIds,
         clientFilters: _clientFilters,
+        selfAccountId: _selfAccountId,
       );
     } on DioException {
       rethrow;
@@ -622,6 +632,7 @@ class MastodonAdapter extends DecentralizedBackendAdapter
           host,
           adminRoleIds: _adminRoleIds,
           clientFilters: _clientFilters,
+          selfAccountId: _selfAccountId,
         ),
         (s) => s.id,
       );
@@ -665,6 +676,7 @@ class MastodonAdapter extends DecentralizedBackendAdapter
         host,
         adminRoleIds: _adminRoleIds,
         clientFilters: _clientFilters,
+        selfAccountId: _selfAccountId,
       ),
       (s) => s.id,
       toRaw: (s) => s.toJson(),
@@ -688,6 +700,7 @@ class MastodonAdapter extends DecentralizedBackendAdapter
         host,
         adminRoleIds: _adminRoleIds,
         clientFilters: _clientFilters,
+        selfAccountId: _selfAccountId,
       ),
       (json) => '${json['id']}',
     ).results;
@@ -700,6 +713,7 @@ class MastodonAdapter extends DecentralizedBackendAdapter
       host,
       adminRoleIds: _adminRoleIds,
       clientFilters: _clientFilters,
+      selfAccountId: _selfAccountId,
     );
   }
 
@@ -713,18 +727,21 @@ class MastodonAdapter extends DecentralizedBackendAdapter
           host,
           adminRoleIds: _adminRoleIds,
           clientFilters: _clientFilters,
+          selfAccountId: _selfAccountId,
         ),
       ),
       target.toCapsicum(
         host,
         adminRoleIds: _adminRoleIds,
         clientFilters: _clientFilters,
+        selfAccountId: _selfAccountId,
       ),
       ...ctx.descendants.map(
         (s) => s.toCapsicum(
           host,
           adminRoleIds: _adminRoleIds,
           clientFilters: _clientFilters,
+          selfAccountId: _selfAccountId,
         ),
       ),
     ];
@@ -744,6 +761,7 @@ class MastodonAdapter extends DecentralizedBackendAdapter
       host,
       adminRoleIds: _adminRoleIds,
       clientFilters: _clientFilters,
+      selfAccountId: _selfAccountId,
     );
     return post.reblog ?? post;
   }
@@ -1001,6 +1019,7 @@ class MastodonAdapter extends DecentralizedBackendAdapter
         Error.throwWithStackTrace(e.withTokenRevoke(revoke), st);
       }
       _learnAdminRoles(account);
+      _selfAccountId = account.id;
 
       return LoginSuccess(
         userSecret: UserSecret(accessToken: token.accessToken!),
@@ -1081,6 +1100,7 @@ class MastodonAdapter extends DecentralizedBackendAdapter
       host,
       adminRoleIds: _adminRoleIds,
       clientFilters: _clientFilters,
+      selfAccountId: _selfAccountId,
     );
   }
 
@@ -1091,6 +1111,7 @@ class MastodonAdapter extends DecentralizedBackendAdapter
       host,
       adminRoleIds: _adminRoleIds,
       clientFilters: _clientFilters,
+      selfAccountId: _selfAccountId,
     );
   }
 
@@ -1109,6 +1130,7 @@ class MastodonAdapter extends DecentralizedBackendAdapter
           host,
           adminRoleIds: _adminRoleIds,
           clientFilters: _clientFilters,
+          selfAccountId: _selfAccountId,
         ),
         (s) => s.id,
       ).results,
@@ -1126,6 +1148,7 @@ class MastodonAdapter extends DecentralizedBackendAdapter
       host,
       adminRoleIds: _adminRoleIds,
       clientFilters: _clientFilters,
+      selfAccountId: _selfAccountId,
     );
   }
 
@@ -1139,6 +1162,7 @@ class MastodonAdapter extends DecentralizedBackendAdapter
       host,
       adminRoleIds: _adminRoleIds,
       clientFilters: _clientFilters,
+      selfAccountId: _selfAccountId,
     );
   }
 
@@ -1159,6 +1183,7 @@ class MastodonAdapter extends DecentralizedBackendAdapter
           host,
           adminRoleIds: _adminRoleIds,
           clientFilters: _clientFilters,
+          selfAccountId: _selfAccountId,
         ),
         (s) => s.id,
       ).results,
@@ -1175,6 +1200,7 @@ class MastodonAdapter extends DecentralizedBackendAdapter
       host,
       adminRoleIds: _adminRoleIds,
       clientFilters: _clientFilters,
+      selfAccountId: _selfAccountId,
     );
   }
 
@@ -1185,6 +1211,7 @@ class MastodonAdapter extends DecentralizedBackendAdapter
       host,
       adminRoleIds: _adminRoleIds,
       clientFilters: _clientFilters,
+      selfAccountId: _selfAccountId,
     );
   }
 
@@ -1197,6 +1224,7 @@ class MastodonAdapter extends DecentralizedBackendAdapter
       host,
       adminRoleIds: _adminRoleIds,
       clientFilters: _clientFilters,
+      selfAccountId: _selfAccountId,
     );
   }
 
@@ -1207,6 +1235,7 @@ class MastodonAdapter extends DecentralizedBackendAdapter
       host,
       adminRoleIds: _adminRoleIds,
       clientFilters: _clientFilters,
+      selfAccountId: _selfAccountId,
     );
   }
 
@@ -1223,6 +1252,7 @@ class MastodonAdapter extends DecentralizedBackendAdapter
       host,
       adminRoleIds: _adminRoleIds,
       clientFilters: _clientFilters,
+      selfAccountId: _selfAccountId,
     );
   }
 
@@ -1233,6 +1263,7 @@ class MastodonAdapter extends DecentralizedBackendAdapter
       host,
       adminRoleIds: _adminRoleIds,
       clientFilters: _clientFilters,
+      selfAccountId: _selfAccountId,
     );
   }
 
@@ -1249,6 +1280,7 @@ class MastodonAdapter extends DecentralizedBackendAdapter
         host,
         adminRoleIds: _adminRoleIds,
         clientFilters: _clientFilters,
+        selfAccountId: _selfAccountId,
       ),
       (s) => s.id,
     ).results;
@@ -1563,6 +1595,7 @@ class MastodonAdapter extends DecentralizedBackendAdapter
         host,
         adminRoleIds: _adminRoleIds,
         clientFilters: _clientFilters,
+        selfAccountId: _selfAccountId,
       ),
       (n) => n.id,
     );
@@ -1606,6 +1639,7 @@ class MastodonAdapter extends DecentralizedBackendAdapter
         accounts: accounts,
         statuses: statuses,
         adminRoleIds: _adminRoleIds,
+        selfAccountId: _selfAccountId,
       ),
       // ⚠⚠ **次ページのカーソルはグループ内の最も古い通知 ID。**
       // `most_recent_notification_id` を渡すと、末尾のグループの古いぶんを
@@ -1704,6 +1738,7 @@ class MastodonAdapter extends DecentralizedBackendAdapter
             host,
             adminRoleIds: _adminRoleIds,
             clientFilters: _clientFilters,
+            selfAccountId: _selfAccountId,
           ),
         )
         .toList();
@@ -1962,6 +1997,7 @@ class MastodonAdapter extends DecentralizedBackendAdapter
         host,
         adminRoleIds: _adminRoleIds,
         clientFilters: _clientFilters,
+        selfAccountId: _selfAccountId,
       ),
       (s) => s.id,
     ).results;
@@ -2152,6 +2188,7 @@ class MastodonAdapter extends DecentralizedBackendAdapter
         host,
         adminRoleIds: _adminRoleIds,
         clientFilters: _clientFilters,
+        selfAccountId: _selfAccountId,
       ),
       (s) => s.id,
     ).results;
@@ -2190,6 +2227,7 @@ class MastodonAdapter extends DecentralizedBackendAdapter
       accessToken: token,
       akkoma: akkoma,
       clientFilters: () => _clientFilters,
+      selfAccountId: () => _selfAccountId,
       adminRoleIds: _adminRoleIds,
       onParseError: onParseError,
       onStreamError: onStreamError,
@@ -2221,6 +2259,7 @@ class MastodonAdapter extends DecentralizedBackendAdapter
     if (token == null) return const Stream.empty();
     _notificationStreaming = MastodonNotificationStreaming(
       clientFilters: () => _clientFilters,
+      selfAccountId: () => _selfAccountId,
       host: host,
       accessToken: token,
       adminRoleIds: _adminRoleIds,
