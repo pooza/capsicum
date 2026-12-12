@@ -2274,7 +2274,7 @@ class _ComposeScreenState extends ConsumerState<ComposeScreen>
 
     // Mastodon ではカスタム絵文字の前後にスペースが必要（Misskey は不要）。
     final isMastodon =
-        ref.read(currentAccountProvider)?.adapter is! ReactionSupport;
+        ref.read(currentAccountProvider)?.adapter is! MisskeyFamily;
     final isCustom = emoji.startsWith(':') && emoji.endsWith(':');
     final needsSpace = isCustom && isMastodon;
     final useZwsp = ref.read(emojiZeroWidthSpaceProvider);
@@ -4951,7 +4951,7 @@ class _ComposeScreenState extends ConsumerState<ComposeScreen>
           icon: Icons.menu_book_outlined,
           onSelected: busy ? null : _showWordPicker,
         ),
-      if (adapter is ReactionSupport)
+      if (adapter is MisskeyFamily)
         MenuActionEntry(
           label: 'MFM 装飾…',
           icon: Icons.palette_outlined,
@@ -5197,8 +5197,8 @@ class _ComposeScreenState extends ConsumerState<ComposeScreen>
           active: _pollEnabled,
         ),
       // MFM 装飾の挿入メニュー (#688)。MFM 対応の Misskey でのみ出す
-      // （判定は ReactionSupport の有無、CLAUDE.md）。
-      if (adapter is ReactionSupport)
+      // （判定は MisskeyFamily の有無・#1449）。
+      if (adapter is MisskeyFamily)
         OverflowIconAction(
           key: 'mfm',
           onPressed: _sending ? null : _showMfmPicker,

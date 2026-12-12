@@ -10,7 +10,7 @@ class PostScopeDisplay {
 }
 
 /// Whether the given adapter uses Misskey-style naming/icons for scopes.
-bool isMisskeyAdapter(BackendAdapter? adapter) => adapter is ReactionSupport;
+bool isMisskeyAdapter(BackendAdapter? adapter) => adapter is MisskeyFamily;
 
 const _mastodonScopes = {
   PostScope.public: PostScopeDisplay(label: '公開', icon: Icons.public),

@@ -12,7 +12,7 @@ import 'animated_image_gate.dart';
 
 /// 形状の設定が「自動」のとき、アイコンを丸にするか。
 ///
-/// - 猫（`isCat`）と Misskey 系のアカウント（[ReactionSupport]）は丸（#371）。
+/// - 猫（`isCat`）と Misskey 系のアカウント（[MisskeyFamily]）は丸（#371）。
 /// - Mastodon も丸（#1437）。5.0 の Web UI がアイコンを丸にしたのに合わせる。
 ///   サーバーの版では分けない（capsicum はプリセットサーバーで使う前提のため）。
 /// - Akkoma / Pleroma は角丸のまま。ソフトウェア名が分からなければ Mastodon
@@ -24,7 +24,7 @@ bool isCircleAvatarByDefault({
   required DecentralizedBackendAdapter? adapter,
   required String? softwareName,
 }) {
-  if (isCat || adapter is ReactionSupport) return true;
+  if (isCat || adapter is MisskeyFamily) return true;
   if (adapter == null) return false;
   // Akkoma 系は Mastodon の一種として同じアダプタで動くが、Web のアイコンは丸に
   // していない（pooza が確認・#1437）。

@@ -744,7 +744,7 @@ class _EmojiPickerState extends ConsumerState<EmojiPicker>
     // なお `_selectEmoji` は先に `recentEmojisProvider.add()` を呼ぶため、
     // この経路だけが `_buildCustomEmojiTile` に書いた「スタンプモードでは
     // 『最近使った』へ記録しない」という決定を破ってもいた。
-    final hasPalette = !_stickerMode && widget.adapter is ReactionSupport;
+    final hasPalette = !_stickerMode && widget.adapter is MisskeyFamily;
 
     // Featured custom emojis (Mastodon 4.6 のカテゴリ代表絵文字、#735)。
     // 各カテゴリの代表を先頭のセクションにまとめて素早く到達できるようにする。
