@@ -113,13 +113,19 @@ class PowerStateNotifier extends Notifier<PowerState>
     }
   }
 
+  /// 読み直しの世代 (#1461)。充電の状態の変化と前面への復帰が重なったとき、
+  /// 後から返った古い `isSaving` で上書きしないため。
+  int _generation = 0;
+
   Future<void> _refresh(PowerStateSource source) async {
+    final generation = ++_generation;
     var saving = false;
     try {
       saving = await source.isSaving;
     } catch (_) {
       // Linux など取れない端末。省電力ではない扱い。
     }
+    if (generation != _generation) return;
     state = PowerState(onBattery: isOnBattery(_battery), saving: saving);
   }
 }
