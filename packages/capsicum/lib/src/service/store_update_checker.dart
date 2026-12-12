@@ -78,6 +78,14 @@ class StoreUpdateChecker {
     return null;
   }
 
+  /// 設定の「起動時に新しいバージョンを確認」の説明 (#1461)。
+  ///
+  /// ⚠ **文言はここだけに置く。**以前はモバイルの設定とデスクトップの設定に
+  /// 同じ文が写されていて、[storeName] が null になる条件で「null に新しい
+  /// バージョンが…」と出うる形だった。名前が無いときは「ストア」と言う。
+  static String get settingSubtitle =>
+      '${storeName ?? 'ストア'} に新しいバージョンがあれば通知します';
+
   static Future<UpdateInfo?> check() async {
     try {
       if (_isWindows) {

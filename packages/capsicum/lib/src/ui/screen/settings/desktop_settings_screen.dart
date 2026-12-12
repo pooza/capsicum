@@ -89,7 +89,7 @@ class DesktopSettingsScreen extends ConsumerWidget {
               subtitle: Text(
                 kIsDirectChannelBuild
                     ? 'GitHub Releases の最新版を確認し、新しいバージョンがあれば通知します'
-                    : '${StoreUpdateChecker.storeName} に新しいバージョンがあれば通知します',
+                    : StoreUpdateChecker.settingSubtitle,
               ),
               value: ref.watch(updateCheckEnabledProvider),
               onChanged: (value) => ref

@@ -32,6 +32,8 @@ class StreamSubscriptionRefused implements Exception {
 /// ⚠ **チャンネルは Mastodon に存在しない。**
 typedef MastodonStreamTarget = ({String stream, String? tag, String? list});
 
+/// [tab] を購読する Mastodon のストリーム。専用のストリームが無いタブは null
+/// （購読しない）。
 ///
 /// ⚠ [akkoma] が true なら「リモートのみ」は張らない (#1441)。Akkoma の
 /// `public:remote` は**特定のサーバーの TL**（`instance` 引数が必須の別物）で、

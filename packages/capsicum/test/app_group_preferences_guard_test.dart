@@ -8,8 +8,16 @@ import 'support/source_files.dart';
 /// 以前は `NotificationLabelCache` / `PushFailureRecorder` / `MastodonPushRefetch` が
 /// 同じ実装を 1 つずつ持っていた。片方だけ保存先が変わると、NSE が書いた値を
 /// アプリが読めなくなる。⚠ 集約の再発は「壊れる」ではなく「使わなくなる」として
-/// 現れる（docs/CLAUDE.md「判断を書くときの原則」）ので、外で組み直していないかを見る。
+/// 現れる（docs/CLAUDE.md「判定を書くときの原則」）ので、外で組み直していないかを見る。
 const _home = 'lib/src/service/app_group_preferences.dart';
+
+/// 集約先へ委ねている既知の利用側 (#1461)。⚠ 「外で組んでいない」だけでは、
+/// 利用側が App Group をやめて端末の既定の保存先へ移っても通ってしまう。
+const _users = [
+  'lib/src/service/notification_label_cache.dart',
+  'lib/src/service/push_failure_recorder.dart',
+  'lib/src/service/mastodon_push_refetch.dart',
+];
 
 /// [source] の中で、App Group の保存先を自前で組んでいるか（コメントは見ない）。
 bool buildsAppGroupPrefs(String source) =>
@@ -36,6 +44,18 @@ void main() {
           f.path,
     ];
     expect(offenders, isEmpty);
+  });
+
+  test('⚠ 既知の利用側は appGroupPreferences() に委ねている', () {
+    for (final path in _users) {
+      final file = files.where((f) => f.path == path).toList();
+      expect(file, hasLength(1), reason: '$path が列挙に無い（動かしたらここも直す）');
+      expect(
+        maskComments(file.single.readAsStringSync()),
+        contains('appGroupPreferences()'),
+        reason: '$path が App Group の保存先を使っていない',
+      );
+    }
   });
 
   group('buildsAppGroupPrefs の判定', () {

@@ -165,6 +165,8 @@ FilterContext filterContextForTimeline(TimelineType type) => switch (type) {
   TimelineType.directMessages => FilterContext.public,
 };
 
+/// 自分が投稿した直後の [post] を、[type] のタイムラインへ先に差し込んでよいか
+/// (#814)。そのタイムラインにサーバーが載せない公開範囲の投稿は差し込まない。
 ///
 /// [federatedIncludesLocalOnly] は「連合」にローカルのみも載るサーバーか
 /// （Akkoma・[LocalOnlyPostSupport.federatedTimelineIncludesLocalOnly]・#1440）。

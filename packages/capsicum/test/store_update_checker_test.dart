@@ -300,4 +300,21 @@ void main() {
       expect(sent, isEmpty);
     });
   });
+
+  // #1461: 設定の説明は 1 か所で組む。名前が無いときに「null に…」と出さない。
+  group('settingSubtitle', () {
+    test('ストアの名前を入れる', () {
+      StoreUpdateChecker.platformOverride = TargetPlatform.android;
+      expect(
+        StoreUpdateChecker.settingSubtitle,
+        'Google Play に新しいバージョンがあれば通知します',
+      );
+    });
+
+    test('⚠ 名前が無いビルドでも null と出さない', () {
+      StoreUpdateChecker.platformOverride = TargetPlatform.linux;
+      expect(StoreUpdateChecker.storeName, isNull, reason: '前提');
+      expect(StoreUpdateChecker.settingSubtitle, isNot(contains('null')));
+    });
+  });
 }
