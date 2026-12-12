@@ -105,7 +105,7 @@ Misskey の「閲覧のみ」の族（チャンネル・クリップ・アンテ
 | 操作 | Mastodon | Misskey | 備考 |
 |------|----------|---------|------|
 | いいね（Mastodon 5.0 より前の呼び名は「お気に入り」・#1373） | FavoriteSupport | ―（リアクションで代替） | Misskey は ReactionSupport で対応済み |
-| ブックマーク | BookmarkSupport | BookmarkSupport（内部は favorites API） | Misskey の「お気に入り」は意味的にブックマーク相当 |
+| ブックマーク | BookmarkSupport | BookmarkSupport（内部は favorites API） | Misskey の「お気に入り」は意味的にブックマーク相当。⚠ Mastodon 系の画面の呼び名は 5.0 に合わせて「投稿を保存」「保存した投稿」（#1373・`BookmarkLabels`） |
 | ブースト / リノート | repeatPost() | repeatPost()（renote） | ラベルは ReactionSupport の有無で切替 |
 
 - Misskey adapter は `FavoriteSupport` mixin を持たない（リアクションで代替済み）
