@@ -2257,6 +2257,11 @@ class MastodonAdapter extends DecentralizedBackendAdapter
   @override
   bool localOnlyAllowedWith(PostScope scope) => scope == PostScope.public;
 
+  /// Akkoma の `local` は 5 つめの公開範囲（WebUI でも排他）なので、投稿フォーム
+  /// でもスイッチではなく公開範囲の選択肢として見せる (#1458)。
+  @override
+  bool get localOnlyIsExclusiveScope => true;
+
   /// ⚠ Akkoma は「連合」の REST にもローカルのみを載せる（ログイン時）。
   /// ストリーミングの `public` には流さない（`public:local` だけ）ので、
   /// 自分の投稿は楽観挿入で入れないと再読み込みまで出ない。
