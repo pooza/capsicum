@@ -15,7 +15,9 @@ OV コード署名証明書 ([#534](https://github.com/pooza/capsicum/issues/534
 
 製品版を Store へ submit する前に、**release ビルドを実機で検証する経路**。iOS の TestFlight / Android の Play 内部トラックに対応する。v1.43 で投げ銭（[#599](https://github.com/pooza/capsicum/issues/599)）を release ビルド検証なしで製品版提出した反省（軽量な検証経路が未確立だった）から手順化した。経路は A の 1 つだけ（B の package flight は使わない）。
 
-**A. CI artifact sideload（軽量・既定）** — ほとんどの release ビルド検証はこれで足りる。
+⚠⚠ **Store 版ではない MSIX は、よほどでなければ入れない**（2026-12-12 pooza）。手で入れた MSIX（自己署名）は Store 版と同じパッケージ名でも、**Store が自分の配った版と見なさず、更新の候補に出さない**。開発用の Windows がこれで **2.8.1 に取り残され**、誰も気付かないまま「Store 版の確かめに使えない機」になっていた（#1416）。入れてよいのは、**Windows のネイティブ（C++）を触った版を、リリース前に実機で確かめるしかないとき**だけ。⚠⚠ **入れたら、確かめ終わったその場で Store 版へ戻す**（下の「戻す手順」）。
+
+**A. CI artifact sideload（やむを得ないときだけ）** — Windows のネイティブを触った版を、リリース前に確かめるしかないとき。
 
 CI（`windows-release.yml`）は tag 駆動に加え `packages/capsicum/windows/**` / `pubspec.yaml` 変更の **develop 向け** PR でも走り（⚠ main 向けのリリース PR では走らない・#1146。1.x の release ブランチは `gh workflow run windows-release.yml --repo pooza/capsicum --ref release/x.y.z` で回す）、署名済み `capsicum.msix` + `.cer` を `capsicum-msix` artifact として出す（保持 14 日）。これを取得して信頼ストア import + `Add-AppxPackage` するまでを [install-internal-beta.ps1](../../../distribution/windows/install-internal-beta.ps1) が 1 コマンドに畳んでいる（cert import と install に管理者権限が要るため自動昇格する）:
 
@@ -44,9 +46,20 @@ Partner Center の package flight（限定テスターへ Store 経由で配る�
 
 **使い分けの原則**:
 
-- 既定は **A（sideload）**。毎リリース、製品版昇格（§4.3）の前に回す。
+- ⚠⚠ **既定では何も入れない**（2026-12-12〜）。以前は「毎リリース A を回す」だったが、Store 版を置き換えて更新から外す害のほうが大きい。Windows の確かめは、**Store から入れた製品版で行う**のを基本にする。
+- **A を回すのは、Windows のネイティブを触った版だけ。**
 - **A で見られないもの（Store の IAP・Store から入れた版に固有の挙動）は、製品版で確かめる。**flight へは進まない。
-- `Add-AppxPackage` は同一 identity（`9AFBB08E.capsicum`）を置き換えるため、**Store 版を常用している端末では検証後に Store 版へ戻す**（sideload 版をアンインストール → Store から再インストール）ことに注意。
+- `Add-AppxPackage` は同一 identity（`9AFBB08E.capsicum`）を置き換える。**どの端末でも、確かめ終わったら Store 版へ戻す**（下の「戻す手順」）。
+
+**戻す手順（⚠⚠ A を回したら必ず・省かない）**:
+
+1. 念のため `%APPDATA%\net.shrieker\capsicum\` を別の場所へ写す（アカウント・設定・DB はここにあり、外しても消えない作りだが、版が大きく動くときの保険）
+2. `Get-AppxPackage 9AFBB08E.capsicum | Remove-AppxPackage`
+3. Microsoft Store で capsicum を入れ直す
+4. `Get-AppxPackage 9AFBB08E.capsicum | Select-Object Version, SignatureKind` が **`Store`** になったのを確かめる。⚠ `Developer` のままなら戻っていない
+5. 起動して、アカウントと設定が残っているのを見る（プッシュの鍵は起動時に作り直される）
+
+⚠ **戻したかは、Store へ公開した直後のチェック（下の「毎回手順」の 8）でもう一度見る。**
 
 #### MSIX
 
@@ -117,7 +130,7 @@ PFX は 5 年有効。**期限切れ・流出疑い・鍵管理ホスト退役�
 
 タグ駆動ビルドで draft Release に添付された `capsicum.msix` を Partner Center Web UI から手動で submission する。初回審査は 2026-05-20 通過、以降は同じ流れで毎リリース回す。
 
-> 提出の前に §「Windows 内部ベータ提出」で release ビルドを実機検証してから publish すること（sideload。#599 IAP は製品版で確かめる）。
+> ⚠ Windows のネイティブを触った版だけ、提出の前に §「Windows 内部ベータ提出」の A で確かめる（**確かめたら Store 版へ戻す**）。それ以外は Store から入れた製品版で確かめる。#599 IAP も製品版で確かめる。
 
 1. **Partner Center にログイン**: <https://partner.microsoft.com/dashboard> → アプリ「capsicum」(`identity_name=9AFBB08E.capsicum` / `publisher_display_name=小石達也`)
 2. **新規 Submission を開始**
@@ -127,6 +140,7 @@ PFX は 5 年有効。**期限切れ・流出疑い・鍵管理ホスト退役�
 5. **System Requirements (推奨環境)**: 「イマーシブヘッドセット」項目に **明示的にチェックを入れる**罠あり（実体としては不要だが、UI が空欄を許容せず submission に進めない仕様。2026-05-16 にはまった経緯あり、参考: <https://mstdn.b-shock.org/@pooza/116586587890264199>）
 6. **Submit for certification**: Microsoft 公称の認定期間は最大 1-3 日（初回は 3-7 日）だが、**実績では問題がなければ 1 時間程度で通過することが多い**（Android と同様に速い）。数時間経っても Pending のままなら審査で引っかかっている可能性を疑う。通過後に Store listing が自動で publish される
 7. **動作確認**: Store からインストールして SmartScreen 警告なしで起動できることを確認
+8. ⚠⚠ **手で入れた MSIX が残っていないかを見る**（2026-12-12〜・#1416）。手元の Windows のそれぞれで `Get-AppxPackage 9AFBB08E.capsicum | Select-Object Version, SignatureKind` を打ち、`SignatureKind` が **`Store`** であること。`Developer` が残っていたら、§「Windows 内部ベータ提出」の「戻す手順」で戻す。⚠ 残っている機は Store の更新から外れ、次の版の確かめに使えなくなる
 
 msstore CLI 経由の自動 publish は個人開発者アカウントから Entra ID テナント関連付け UI に到達できず引き続き保留のため、毎リリース手動で行う。
 
