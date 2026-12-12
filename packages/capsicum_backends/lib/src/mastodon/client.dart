@@ -1910,6 +1910,31 @@ class MastodonClient {
     return [for (final json in data) ?parseAkkomaV1Filter(json)];
   }
 
+  /// POST /api/v1/filters — Akkoma の v1 のフィルターを作る (#1445)。
+  Future<AkkomaV1Filter?> createAkkomaV1Filter(
+    Map<String, dynamic> body,
+  ) async {
+    final response = await dio.post('/api/v1/filters', data: body);
+    return parseAkkomaV1Filter(response.data);
+  }
+
+  /// PUT /api/v1/filters/:id (#1445)。
+  Future<AkkomaV1Filter?> updateAkkomaV1Filter(
+    String id,
+    Map<String, dynamic> body,
+  ) async {
+    final response = await dio.put(
+      '/api/v1/filters/${Uri.encodeComponent(id)}',
+      data: body,
+    );
+    return parseAkkomaV1Filter(response.data);
+  }
+
+  /// DELETE /api/v1/filters/:id (#1445)。
+  Future<void> deleteAkkomaV1Filter(String id) async {
+    await dio.delete('/api/v1/filters/${Uri.encodeComponent(id)}');
+  }
+
   /// GET /api/v1/akkoma/frontend_settings/pleroma-fe/:profile (#1462)
   ///
   /// akkoma-fe の設定プロファイル（`{settings, version}`）。⚠ 無ければ 404。

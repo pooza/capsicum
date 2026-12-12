@@ -1958,8 +1958,27 @@ class MastodonAdapter extends DecentralizedBackendAdapter
 
   // FilterSupport (#1047)
 
+  /// Akkoma は v1 の形（1 件 1 語）(#1445)。
+  @override
+  FilterShape get filterShape =>
+      _isAkkoma ? FilterShape.akkomaV1 : FilterShape.mastodonV2;
+
+  /// Akkoma の v1 のフィルターを、作る・変える・消すのあとに読み直す (#1445)。
+  /// ⚠ 端末で当てているので、読み直さないと次に起動するまで効かない。
+  Future<void> _reloadAkkomaFilters() async {
+    _clientFiltersLoaded = false;
+    await _loadClientFilters();
+  }
+
   @override
   Future<List<ServerFilter>> getFilters() async {
+    // Akkoma は v1 だけ（#1445）。⚠ 端末で当てている分と同じものを読む。
+    if (_isAkkoma) {
+      return [
+        for (final f in await client.getAkkomaV1Filters())
+          akkomaFilterToServerFilter(f),
+      ];
+    }
     try {
       return (await client.getFilters()).map(parseMastodonFilter).toList();
     } on DioException catch (e) {
@@ -1972,17 +1991,52 @@ class MastodonAdapter extends DecentralizedBackendAdapter
   }
 
   @override
-  Future<ServerFilter> createFilter(FilterDraft draft) async =>
-      parseMastodonFilter(await client.createFilter(mastodonFilterBody(draft)));
-
-  @override
-  Future<ServerFilter> updateFilter(String id, FilterDraft draft) async =>
-      parseMastodonFilter(
-        await client.updateFilter(id, mastodonFilterBody(draft)),
+  Future<ServerFilter> createFilter(FilterDraft draft) async {
+    if (_isAkkoma) {
+      final created = await client.createAkkomaV1Filter(
+        akkomaFilterBody(draft),
       );
+      await _reloadAkkomaFilters();
+      return _akkomaSaved(created);
+    }
+    return parseMastodonFilter(
+      await client.createFilter(mastodonFilterBody(draft)),
+    );
+  }
 
   @override
-  Future<void> deleteFilter(String id) => client.deleteFilter(id);
+  Future<ServerFilter> updateFilter(String id, FilterDraft draft) async {
+    if (_isAkkoma) {
+      final updated = await client.updateAkkomaV1Filter(
+        id,
+        akkomaFilterBody(draft),
+      );
+      await _reloadAkkomaFilters();
+      return _akkomaSaved(updated);
+    }
+    return parseMastodonFilter(
+      await client.updateFilter(id, mastodonFilterBody(draft)),
+    );
+  }
+
+  @override
+  Future<void> deleteFilter(String id) async {
+    if (_isAkkoma) {
+      await client.deleteAkkomaV1Filter(id);
+      await _reloadAkkomaFilters();
+      return;
+    }
+    await client.deleteFilter(id);
+  }
+
+  /// 保存の応答を読む。⚠ 形が違えば投げる（保存できたかが分からないまま
+  /// 「保存しました」と閉じない）。
+  ServerFilter _akkomaSaved(AkkomaV1Filter? filter) {
+    if (filter == null) {
+      throw const FormatException('unexpected Akkoma filter response');
+    }
+    return akkomaFilterToServerFilter(filter);
+  }
 
   @override
   Future<List<User>> getListAccounts(String listId) async {

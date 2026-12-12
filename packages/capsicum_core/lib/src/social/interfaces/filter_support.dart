@@ -120,6 +120,59 @@ class FiltersUnavailable implements Exception {
   String toString() => 'FiltersUnavailable';
 }
 
+/// フィルターの形 (#1445)。編集の画面が、サーバーで作れる形に合わせて項目を絞る。
+///
+/// - Mastodon（v2）: 名前 + 複数のキーワード・適用先 5 つ・動作 3 つ
+/// - Akkoma（v1）: **1 件 1 語**（名前は語そのもの）・適用先 4 つ（`account` が
+///   無く、送ると 422）・動作 2 つ（警告 / 隠す = `irreversible`）
+class FilterShape {
+  /// 名前の欄があるか。false なら名前は語そのもの。
+  final bool hasTitle;
+
+  /// 語は 1 つだけか。
+  final bool singleKeyword;
+
+  /// 選べる適用先。
+  final Set<FilterContext> contexts;
+
+  /// 選べる動作。
+  final Set<FilterAction> actions;
+
+  const FilterShape({
+    required this.hasTitle,
+    required this.singleKeyword,
+    required this.contexts,
+    required this.actions,
+  });
+
+  /// Mastodon の v2 のフィルター。
+  static const mastodonV2 = FilterShape(
+    hasTitle: true,
+    singleKeyword: false,
+    contexts: {
+      FilterContext.home,
+      FilterContext.notifications,
+      FilterContext.public,
+      FilterContext.thread,
+      FilterContext.account,
+    },
+    actions: {FilterAction.warn, FilterAction.hide, FilterAction.blur},
+  );
+
+  /// Akkoma の v1 のフィルター (#1445)。
+  static const akkomaV1 = FilterShape(
+    hasTitle: false,
+    singleKeyword: true,
+    contexts: {
+      FilterContext.home,
+      FilterContext.notifications,
+      FilterContext.public,
+      FilterContext.thread,
+    },
+    actions: {FilterAction.warn, FilterAction.hide},
+  );
+}
+
 /// サーバーに保存するフィルターの管理 (#1047)。Mastodon の `api/v2/filters`。
 ///
 /// ⚠ [getFilters] は、口が無いサーバーでは [FiltersUnavailable] を投げる (#1287)。
@@ -127,6 +180,9 @@ class FiltersUnavailable implements Exception {
 /// ⚠ **保存は、読み込み済みの投稿には効かない。**一致の判定はサーバーが投稿を
 /// 返すときに行うため（Mastodon Web も同じ）。画面はその旨を出す。
 abstract mixin class FilterSupport {
+  /// このサーバーで作れるフィルターの形 (#1445)。
+  FilterShape get filterShape => FilterShape.mastodonV2;
+
   /// すべてのフィルター（期限切れも含む）。
   Future<List<ServerFilter>> getFilters();
 

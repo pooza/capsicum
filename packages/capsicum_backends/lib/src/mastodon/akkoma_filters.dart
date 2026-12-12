@@ -8,8 +8,11 @@ import 'package:html_unescape/html_unescape_small.dart';
 /// v2 の `filtered` だけを見ていたので、**作ってあるフィルターが黙って効いて
 /// いなかった。**
 ///
-/// ⚠ 読み込んで当てるだけ。作る・変える・消すは #1445（on-hold）。
+/// 作る・変える・消すは #1445（v1 の形のまま、編集の画面を絞って使う・[FilterShape.akkomaV1]）。
 class AkkomaV1Filter {
+  /// サーバー上の id（`"1"` のような文字列）。⚠ 単語フィルタ（[muteWord]）は
+  /// null。
+  final String? id;
   final String phrase;
   final Set<FilterContext> contexts;
   final bool wholeWord;
@@ -25,6 +28,7 @@ class AkkomaV1Filter {
   final bool muteWord;
 
   const AkkomaV1Filter({
+    this.id,
     required this.phrase,
     required this.contexts,
     this.wholeWord = false,
@@ -105,7 +109,9 @@ AkkomaV1Filter? parseAkkomaV1Filter(Object? json) {
   };
   if (contexts.isEmpty) return null;
   final expiresAt = json['expires_at'];
+  final id = json['id'];
   return AkkomaV1Filter(
+    id: id == null ? null : '$id',
     phrase: phrase,
     contexts: contexts,
     wholeWord: json['whole_word'] == true,
@@ -205,4 +211,45 @@ List<FilterMatch> akkomaFilterMatches({
     if (muteWordAction != null)
       FilterMatch(action: muteWordAction, title: akkomaMuteWordTitle),
   ];
+}
+
+/// v1 のフィルターを、編集の画面の形（[ServerFilter]）にする (#1445)。名前は語
+/// そのもの、キーワードは 1 つ（id はフィルターの id）、`irreversible` は「隠す」。
+ServerFilter akkomaFilterToServerFilter(AkkomaV1Filter filter) => ServerFilter(
+  id: filter.id ?? '',
+  title: filter.phrase,
+  contexts: filter.contexts,
+  action: filter.irreversible ? FilterAction.hide : FilterAction.warn,
+  expiresAt: filter.expiresAt,
+  keywords: [
+    FilterKeyword(
+      id: filter.id,
+      keyword: filter.phrase,
+      wholeWord: filter.wholeWord,
+    ),
+  ],
+);
+
+/// 編集の画面の中身を、v1 のフィルターの JSON にする (#1445)。
+///
+/// ⚠ **JSON で送る**（フォームの `context[]=` では、全部 null の応答になって
+/// 作れなかった・2026-12-09 にステージングで実測）。⚠ 文脈の `account` は
+/// Akkoma に無く 422 になるので送らない。⚠ 期限を変えない（[KeepFilterExpiry]）
+/// ときは `expires_in` を送らない。
+Map<String, dynamic> akkomaFilterBody(FilterDraft draft) {
+  final keyword = draft.keywords.firstOrNull;
+  return {
+    'phrase': (keyword?.keyword ?? draft.title).trim(),
+    'context': [
+      for (final c in FilterShape.akkomaV1.contexts)
+        if (draft.contexts.contains(c)) c.name,
+    ],
+    'whole_word': keyword?.wholeWord ?? false,
+    'irreversible': draft.action == FilterAction.hide,
+    ...switch (draft.expiry) {
+      KeepFilterExpiry() => const <String, dynamic>{},
+      NoFilterExpiry() => {'expires_in': null},
+      FilterExpiresIn(:final duration) => {'expires_in': duration.inSeconds},
+    },
+  };
 }

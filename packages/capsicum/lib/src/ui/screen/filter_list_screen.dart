@@ -74,6 +74,32 @@ class _FilterListScreenState extends ConsumerState<FilterListScreen> {
     if (adapter is FilterSupport) _reload(adapter as FilterSupport);
   }
 
+  /// Akkoma の一覧の上に出す案内 (#1445 / #1462)。
+  ///
+  /// ⚠⚠ **「Web で作った」と書かない。**akkoma-fe には `/api/v1/filters` を作る
+  /// 画面が無い（この画面で作る・#1445）。Web の設定の「単語フィルタ」
+  /// （`muteWords`）は別物で、#1462 で読んで当てているが、この一覧には出ない。
+  ///
+  /// ⚠ 単語フィルタは、akkoma-fe が欄を変えただけではサーバーへ上げない（ほかの
+  /// 設定を変えたとき・全般タブで同期したときだけ）ので、入れた直後の語が無い
+  /// ことがある → 案内する（2026-12-12 pooza・上流には頼まない）。
+  Widget? _akkomaNote() {
+    final adapter = ref.read(currentAdapterProvider);
+    if (adapter is! MastodonAdapter ||
+        adapter.filterShape != FilterShape.akkomaV1) {
+      return null;
+    }
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+      child: Text(
+        'Web の設定の「単語フィルタ」も読み込んで、表示に当てています'
+        '（この一覧には出ません）。Web で変えた単語フィルタは、Web の設定が'
+        'サーバーに同期されてから、capsicum を起動し直すと反映されます。',
+        style: Theme.of(context).textTheme.bodySmall,
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final adapter = ref.watch(currentAdapterProvider);
@@ -107,38 +133,6 @@ class _FilterListScreenState extends ConsumerState<FilterListScreen> {
                     return const Center(child: CircularProgressIndicator());
                   }
                   if (snapshot.error is FiltersUnavailable) {
-                    // ⚠ Akkoma は v1 のフィルターを読み込んで表示に当てている
-                    // （#1444）。「使えない」と言うと、効いているのに効いて
-                    // いないように読める。作る・変えるは #1445（v2.18）。
-                    //
-                    // ⚠⚠ **「Web で作った」と書かない。**akkoma-fe には
-                    // `/api/v1/filters` を作る画面が無い。設定の「単語フィルタ」
-                    // （`muteWords`）は #1462 で読むようにした。
-                    //
-                    // ⚠ 出すかどうかはアダプタに「当てているか」を聞く (#1461)。
-                    // 以前は host の判定だけで、読み込めていなくても出ていた。
-                    //
-                    // ⚠ 単語フィルタは、akkoma-fe が欄を変えただけではサーバーへ
-                    // 上げない（ほかの設定を変えたとき・全般タブで同期したときだけ）
-                    // ので、入れた直後の語が無いことがある → 案内する
-                    // （2026-12-12 pooza・上流には頼まない）。
-                    final adapter = ref.read(currentAdapterProvider);
-                    if (adapter is MastodonAdapter &&
-                        adapter.appliesClientFilters) {
-                      return const Center(
-                        child: Padding(
-                          padding: EdgeInsets.all(24),
-                          child: Text(
-                            'このサーバーに登録されているフィルターと、Web の設定の'
-                            '「単語フィルタ」を読み込んで、表示に当てています。'
-                            'この画面ではまだ作成・変更できません。\n'
-                            'Web で変えた単語フィルタは、Web の設定がサーバーに'
-                            '同期されてから、capsicum を起動し直すと反映されます。',
-                            textAlign: TextAlign.center,
-                          ),
-                        ),
-                      );
-                    }
                     return const Center(child: Text('このサーバーではフィルターを使えません'));
                   }
                   if (snapshot.hasError) {
@@ -157,6 +151,7 @@ class _FilterListScreenState extends ConsumerState<FilterListScreen> {
                     );
                   }
                   final filters = snapshot.data ?? const [];
+                  final note = _akkomaNote();
                   return RefreshIndicator(
                     onRefresh: () async {
                       _reload(support);
@@ -169,11 +164,12 @@ class _FilterListScreenState extends ConsumerState<FilterListScreen> {
                     },
                     child: filters.isEmpty
                         ? ListView(
-                            children: const [
-                              SizedBox(height: 120),
-                              Center(child: Text('フィルターはありません')),
-                              SizedBox(height: 8),
-                              Center(
+                            children: [
+                              ?note,
+                              const SizedBox(height: 120),
+                              const Center(child: Text('フィルターはありません')),
+                              const SizedBox(height: 8),
+                              const Center(
                                 child: Text(
                                   '右上の＋ボタンから作成できます',
                                   style: TextStyle(color: Colors.grey),
@@ -181,14 +177,17 @@ class _FilterListScreenState extends ConsumerState<FilterListScreen> {
                               ),
                             ],
                           )
-                        : ListView.separated(
-                            itemCount: filters.length,
-                            separatorBuilder: (_, _) =>
+                        : ListView(
+                            children: [
+                              ?note,
+                              for (final filter in filters) ...[
+                                _FilterRow(
+                                  filter: filter,
+                                  onTap: () => _open(filter),
+                                ),
                                 const Divider(height: 1),
-                            itemBuilder: (context, index) => _FilterRow(
-                              filter: filters[index],
-                              onTap: () => _open(filters[index]),
-                            ),
+                              ],
+                            ],
                           ),
                   );
                 },
