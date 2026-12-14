@@ -213,6 +213,20 @@ minor 内の patch 更新（自前 3 鯖は pooza が本番へリリース日に
 - ⚪ **none（Web 専用）**: タイムラインで反応の数を出さない設定（mastodon#41561・`initial_state` だけで API に出ない）/ リレーへ公開投稿を出すかの設定（mastodon#41636・Web の設定画面だけ）/ 2 段階認証で WebAuthn を TOTP なしで使える（mastodon#41608）
 - ⚪ **rc.3 → 5.0.0**: controllers / serializers / routes の変更なし。認証エラーの 422（mastodon#41503）は Devise（Web のフォーム）の設定、空の検索の 400（mastodon#40214）は capsicum の入口がすべて空の語を止めている
 
+## パッチ追従ログ（5.0.x）
+
+### v5.0.0 → v5.0.1 → v5.0.2（本番 3 台適用済み・2026-12-15 トリアージ）
+
+**client 影響なし（capsicum コード変更ゼロ）**。上流タグで `app/serializers/rest/`・`config/routes`・`streaming/index.js` の diff は 2 区間とも空。`app/controllers/api/` は 5.0.1 の 2 行だけ。フォークの `v5.0.2-bshockdon` は上流タグのマージだけで、独自の変更は無い。上流は 5.0.2 と同じ日に 4.7.9 / 4.6.15 / 4.5.25 / 4.4.32 も出している（セキュリティリリース）。
+
+- **passive（5.0.1・認可）**: `PUT statuses/:id/interaction_policy` と `POST statuses/:id/quotes/:id/revoke` に `require_user!`。アプリだけのトークン（client credentials）を弾く。capsicum は常に利用者のトークンで叩く
+- **passive（5.0.2・検索の DoS 対策・#42329 / #42332）**: **512 文字を超えるハッシュタグは作らずに飛ばす**（`Tag::HASHTAG_LENGTH_LIMIT`）。投稿そのものは通り、そのタグが付かないだけでエラーは返らない。検索のインデックスからも外れる。capsicum の投稿の経路は変わらない
+- **none（5.0.2・連合）**: FEP-521a の鍵の `revoked` / `expires`（#42194）。ActivityPub の取得経路だけ
+- **none（5.0.2・Web 専用）**: メディアモーダルのブーストボタンの色・アカウントのギャラリーのバッジ・入力補完の幅
+- **none（streaming）**: `ws` 8.23.1 → 8.23.2 だけ。プロトコルは変わらない
+
+実測（2026-12-15）: 美食丼 / デルムリン丼 / キュアスタ！の `/api/v2/instance` はいずれも `5.0.2`。`/api/v1/streaming/health`・ローカルの公開 TL・`/api/v1/instance/translation_languages` は 200、美食丼のモロヘイヤ（5.51.0）の `/mulukhiya/api/about` も応答する。
+
 ## 関連
 
 - [#721](https://github.com/pooza/capsicum/issues/721) Mastodon 4.6 互換性確認（受動・closed）
