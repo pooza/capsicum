@@ -202,7 +202,7 @@ class _PostingDefaultsScreenState extends ConsumerState<PostingDefaultsScreen> {
                               secondary: Icon(scopeChoiceIcon(choice, adapter)),
                               title: Text(scopeChoiceLabel(choice, adapter)),
                               subtitle: choice.localOnly
-                                  ? const Text('ほかのサーバーへは届けません')
+                                  ? const Text('ほかのサーバーへは届けません。')
                                   : null,
                             ),
                         ],
