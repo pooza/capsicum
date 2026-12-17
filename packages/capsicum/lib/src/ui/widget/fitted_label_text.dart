@@ -53,11 +53,15 @@ bool fitsInOneLine(
   required double maxWidth,
 }) {
   if (maxWidth.isInfinite) return true;
+  var effective = DefaultTextStyle.of(context).style.merge(style);
+  // ⚠ `Text` は「文字を太くする」（boldText）で太字を足すので、測る側も合わせる
+  // （v2.18 のリリース前レビュー）。合わせないと細い幅で「収まる」と判定し、
+  // 実際の太字ははみ出して切れる。
+  if (MediaQuery.boldTextOf(context)) {
+    effective = effective.merge(const TextStyle(fontWeight: FontWeight.bold));
+  }
   final painter = TextPainter(
-    text: TextSpan(
-      text: text,
-      style: DefaultTextStyle.of(context).style.merge(style),
-    ),
+    text: TextSpan(text: text, style: effective),
     maxLines: 1,
     textDirection: Directionality.of(context),
     textScaler: MediaQuery.textScalerOf(context),
