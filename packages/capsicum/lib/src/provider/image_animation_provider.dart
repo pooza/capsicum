@@ -96,13 +96,20 @@ class PowerStateNotifier extends Notifier<PowerState>
     // ゾーンで握れば、ここで始めた非同期の処理の失敗はすべてこちらに来る。
     // 握っても状態は変えない（判定は表示用デバイスで続く）。購読そのものが
     // 同期で投げる実装も、ここで握られる。
+    //
+    // ⚠⚠ **受け取った後の処理はゾーンの外へ出す**（v2.18 のリリース前レビュー）。
+    // listen のコールバックは登録したゾーンで走るので、そのままだと
+    // `state =` の先（`ref.listen` しているコールバックなど）で起きた
+    // capsicum 自身の不具合まで、型名だけの breadcrumb にして握りつぶす。
+    // ゾーンに残すのは「購読の開始」と、そこから upower が始める処理だけ。
+    final outer = Zone.current;
     runZonedGuarded(
       () {
         _sub = source.stateChanges.listen(
-          (s) {
+          (s) => outer.run(() {
             _battery = s;
             unawaited(_refresh(source));
-          },
+          }),
           // UPower が無い・プラットフォームの実装が無いなど。分からないまま。
           onError: (Object _) {},
         );

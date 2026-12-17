@@ -190,6 +190,25 @@ void main() {
       expect(c.read(powerStateProvider).onBattery, isTrue);
     });
 
+    test('⚠⚠ #1469 のゾーンは、受け取った後の不具合までは握らない', () async {
+      // `state =` の先（listener）で投げた capsicum 自身の例外は、購読を
+      // 始めた側のゾーンへ届く（breadcrumb に紛れて消えない）。
+      final errors = <Object>[];
+      await runZonedGuarded(() async {
+        final upower = _UPowerLikeSource();
+        final c = ProviderContainer(
+          overrides: [powerStateSourceProvider.overrideWithValue(upower)],
+        );
+        addTearDown(c.dispose);
+        c.listen(powerStateProvider, (_, _) => throw StateError('mine'));
+        upower.controller.add(BatteryState.discharging);
+        await pumpEventQueue();
+      }, (e, _) => errors.add(e));
+      expect(errors.whereType<StateError>().map((e) => e.message), [
+        'mine',
+      ]);
+    });
+
     test('常に動かすにすると、バッテリでも動かす', () async {
       source.controller.add(BatteryState.discharging);
       await pumpEventQueue();
