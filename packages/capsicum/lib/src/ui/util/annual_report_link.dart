@@ -87,6 +87,25 @@ Future<void> openAnnualReport(BuildContext context, Account account) async {
   final adapter = account.adapter;
   if (adapter is! AnnualReportSupport) return;
   final support = adapter as AnnualReportSupport;
+  // ⚠ 待っている間にもう一度押されたら無視する（v2.18 のリリース前レビュー）。
+  // デスクトップのメニューバーはモーダルの最中でも押せる。
+  final key = account.key.toStorageKey();
+  if (!_openingAnnualReports.add(key)) return;
+  try {
+    await _openAnnualReport(context, account, support);
+  } finally {
+    _openingAnnualReports.remove(key);
+  }
+}
+
+/// 開いている途中のアカウント（ストレージキー）。
+final _openingAnnualReports = <String>{};
+
+Future<void> _openAnnualReport(
+  BuildContext context,
+  Account account,
+  AnnualReportSupport support,
+) async {
   final year = annualReportYear();
   // ⚠ ref ではなくコンテナを先に捕まえる。通知のタイルから呼ぶと、待つ間に
   // タイルが破棄されうる（破棄後の ref は使えない）。
@@ -96,6 +115,9 @@ Future<void> openAnnualReport(BuildContext context, Account account) async {
 
   var cancelled = false;
   var dialogOpen = true;
+  // ⚠ 閉じるときは自分のダイアログの route を外す。一番上を pop すると、待つ
+  // 間に上へ積まれた別の画面を閉じてしまう（v2.18 のリリース前レビュー）。
+  Route<dynamic>? dialogRoute;
   unawaited(
     showDialog<void>(
       context: context,
@@ -110,7 +132,14 @@ Future<void> openAnnualReport(BuildContext context, Account account) async {
               child: CircularProgressIndicator(strokeWidth: 3),
             ),
             const SizedBox(width: 16),
-            Expanded(child: Text('Wrapstodon $year を準備しています…')),
+            Expanded(
+              child: Builder(
+                builder: (inner) {
+                  dialogRoute ??= ModalRoute.of(inner);
+                  return Text('Wrapstodon $year を準備しています…');
+                },
+              ),
+            ),
           ],
         ),
         actions: [
@@ -131,10 +160,10 @@ Future<void> openAnnualReport(BuildContext context, Account account) async {
   );
 
   void closeDialog() {
-    if (dialogOpen) {
-      dialogOpen = false;
-      navigator.pop();
-    }
+    if (!dialogOpen) return;
+    dialogOpen = false;
+    final route = dialogRoute;
+    if (route != null && route.isActive) navigator.removeRoute(route);
   }
 
   Uri? url;
@@ -146,10 +175,14 @@ Future<void> openAnnualReport(BuildContext context, Account account) async {
     );
   } on AnnualReportUnavailable catch (e) {
     closeDialog();
+    // ⚠ キャンセルしたあとに失敗が返っても、何も出さない（v2.18 のリリース前
+    // レビュー）。
+    if (cancelled) return;
     messenger.showSnackBar(SnackBar(content: Text(e.message)));
     return;
   } catch (e, st) {
     closeDialog();
+    if (cancelled) return;
     final scope = isOAuthScopeError(e);
     if (!scope) {
       reportOpFailure(
@@ -176,6 +209,16 @@ Future<void> openAnnualReport(BuildContext context, Account account) async {
   }
   if (cancelled || url == null) return;
   closeDialog();
-  if (!context.mounted) return;
-  await launchUrlOrToast(context, url, mode: LaunchMode.externalApplication);
+  // ⚠ 通知のタイルから呼ぶと、待つ間にタイルが破棄されうる。そのときは root の
+  // navigator の context で開く（黙って何も開かないのを避ける・v2.18 の
+  // リリース前レビュー）。
+  final launchContext = context.mounted
+      ? context
+      : (navigator.mounted ? navigator.context : null);
+  if (launchContext == null || !launchContext.mounted) return;
+  await launchUrlOrToast(
+    launchContext,
+    url,
+    mode: LaunchMode.externalApplication,
+  );
 }

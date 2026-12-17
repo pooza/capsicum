@@ -33,10 +33,20 @@ Future<void> _noWait(Duration _) async {}
 
 void main() {
   group('annualReportYear', () {
-    test('⚠ 端末の地域時刻ではなく UTC の年', () {
-      // JST の 2027-01-01 08:00 は UTC ではまだ 2026 年。
-      final jstNewYear = DateTime.parse('2027-01-01T08:00:00+09:00');
-      expect(annualReportYear(jstNewYear), 2026);
+    test('12 月はその年', () {
+      expect(annualReportYear(DateTime.utc(2026, 12, 31, 23)), 2026);
+    });
+
+    test('⚠⚠ 1 月（UTC）は前の年（作成済みのまとめを開けるように）', () {
+      expect(annualReportYear(DateTime.utc(2027)), 2026);
+      expect(annualReportYear(DateTime.utc(2027, 1, 31, 23)), 2026);
+      expect(annualReportYear(DateTime.utc(2027, 2)), 2027, reason: '対照群');
+    });
+
+    test('⚠ 端末の地域時刻ではなく UTC で切る', () {
+      // JST の 2027-02-01 08:00 は UTC ではまだ 1 月。
+      final jst = DateTime.parse('2027-02-01T08:00:00+09:00');
+      expect(annualReportYear(jst), 2026);
     });
   });
 
