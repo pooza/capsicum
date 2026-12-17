@@ -52,16 +52,24 @@ class AnimatedImageGate extends StatefulWidget {
 class _AnimatedImageGateState extends State<AnimatedImageGate> {
   bool _hovering = false;
 
+  // ⚠ 木の形は、動かすときも止めるときも同じにする (#1461)。以前は動かすとき
+  // `MouseRegion` ごと外していたので、(1) 乗せたまま電源の状態が変わると
+  // `onExit` が来ず `_hovering` が true のまま残り、次に止めたときも動き続けた。
+  // (2) 形が変わるたびに下の `Image` が作り直された。
   @override
   Widget build(BuildContext context) {
-    if (ImageAnimationScope.of(context)) return widget.child;
+    final animate = ImageAnimationScope.of(context);
     return MouseRegion(
-      // ⚠ 乗せても下のタップやカーソルの形を奪わない。
-      opaque: false,
+      // ⚠⚠ `opaque` は既定（true）のまま (#1461)。`RenderMouseRegion.hitTest` は
+      // `super.hitTest(...) && opaque` なので、false だと当たり判定が常に外れ、
+      // 外側の `GestureDetector`（既定は子に任せる）がタップを拾えなくなる
+      // （止めている間、アイコンを押しても何も起きなかった）。
+      // ⚠ `translucent` なので当たる範囲は子のまま。`cursor` は既定（defer）
+      // なので、カーソルの形は外側（`InkWell` など）が決める。
       hitTestBehavior: HitTestBehavior.translucent,
       onEnter: (_) => setState(() => _hovering = true),
       onExit: (_) => setState(() => _hovering = false),
-      child: TickerMode(enabled: _hovering, child: widget.child),
+      child: TickerMode(enabled: animate || _hovering, child: widget.child),
     );
   }
 }

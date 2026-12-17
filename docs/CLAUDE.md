@@ -79,35 +79,7 @@ capsicum はサーバーが提供する API を検出し、利用可能な機能
 
 ### develop が次リリース対象でないときの出し方
 
-**まず `git fetch origin` してから `git log origin/main..develop --oneline` で develop の中身を見る。**次マイルストーンの work が乗っていたら、上のフローは使えない。
-
-⚠⚠ **ローカルの `main` を見ない。**`git log main..develop` と書くと**ローカルの `main` ブランチ**を見るが、日常の作業では更新されないので**平気で何リリースも遅れている**。2026-09-17 にこのゲートを初めて実行したとき、ローカル `main` が v1.63 の頃（`d99b3b53`）で止まっており、**121 件**——すでに出荷済みの v1.64 の work を含む——が「develop に乗っている」ように見えた。実際は `origin/main..develop` で **44 件**。⚠ **リモートが正。**このゲートは「フロー記述を鵜呑みにせず差分を見る」ためのものなので、**その差分自体が stale だと目的ごと失われる。**
-
-| 状況 | 判定 |
-| --- | --- |
-| develop が次リリース対象そのもの | 上のフローでよい |
-| **ホットフィックス**（x.y.z）で、develop に次マイルストーンの work が乗っている | 下の手順 |
-| **次のメジャーを develop に仕込んでいる間の、現行系列のリリース**（v2.0 開発中の 1.x がこれだった・2026-10-08 に終了） | 下の手順 |
-
-手順:
-
-1. **`origin/main` から** `fix/NNNN` を切って修正する（⚠ **develop から切らない**・⚠ **ローカル `main` からも切らない**。stale なら 1 つ前のリリースを土台にしてしまう）
-2. **`origin/main` から** `release/x.y.z` を切り、必要なコミットだけを載せる
-3. release ブランチでビルド・検証する（⚠ **検証する artifact も release ブランチから作る**）
-4. `release/x.y.z` → `main` の PR → マージ → タグ → fastlane
-5. **`main` を `develop` へ back-merge する**（develop 側が修正を取りこぼさないように）
-
-⚠⚠ **2026-04-27 に実際に事故った。**v1.20.2 のホットフィックスで `fix/385` を develop から切り、この CLAUDE.md の「develop → main」の記述だけを見て release PR を作ろうとした。develop には v1.21 向けコミットが 4 本乗っていたため、**そのままマージしていれば v1.20.2 として出すべきでない内容が main に流れていた**。さらに検証ビルド `1.20.2+49` も develop 起点で作っており、**verified artifact 自体が v1.21 のコードを含んでいて出荷できない状態**だった。⚠ **「branch 操作は安全」と保証する前に、main / develop の差分を実際に見る。**
-
-#### v2.0 開発中は、1.x のリリースが全部この形になる
-
-✅ **この期間は 2026-10-08 の v2.0.0 で終わった。**`main` は 2.x 線に戻り、`develop` → `main` の通常のフローが使える。⚠ **経緯と手引きは [archive/release-flow-major-dev-settled.md](archive/release-flow-major-dev-settled.md) へ移した**（2026-10-11）。**次にメジャーを develop へ仕込むときに読む。**
-
-結論だけ残す:
-
-- メジャーの実装が develop に乗っている間は、**`main` が現行系列・`develop` が次の系列**になり、現行系列のリリースは毎回上のホットフィックス手順で出す。
-- ⚠⚠ **専用の長寿命ブランチ（`develop-2.0` 等）は作らない。**乖離を抱えるブランチを `develop` 1 本に限る。
-- **切り替えのトリガーは「develop に現行系列として出せない最初のコミットが入った瞬間」。**⚠ どのコミットがそれに当たるかは**系列の境界＝製品判断**（「[マイルストーン運用](#マイルストーン運用)」節）で、技術構造からは導けない。
+ホットフィックスで develop に次マイルストーンの work が乗っているときや、次のメジャーを develop に仕込んでいる間の現行系列のリリースは、`develop` → `main` を使わず **`origin/main` から `release/x.y.z` を切って出す**。⚠⚠ **判定表と手順の正本は `/store-release` スキルの §4.-2**（[SKILL.md](../.claude/skills/store-release/SKILL.md)・2026-12-10 にここから移した）。⚠ **ローカルの `main` を見ない**（`origin/main` が正）。
 
 ### Codex レビューの回し方（open PR）
 
@@ -335,9 +307,9 @@ dart analyze --fatal-infos > /tmp/analyze.log 2>&1; echo "ANALYZE_EXIT=$?"
 
 [GitHub Milestones](https://github.com/pooza/capsicum/milestones) が正本。各マイルストーンの概要・スコープはマイルストーンの description に記載し、CLAUDE.md には複写しない。個別 Issue の一覧・ステータスも同様。
 
-最新リリース: **v2.16.0**（2026-12-03 タグ、build 226、リリース PR [#1429](https://github.com/pooza/capsicum/pull/1429)、merge `f7f392a0`）。**大更新は Mastodon 5.0 の呼び名に合わせる [#1373](https://github.com/pooza/capsicum/issues/1373)**（「いいね」「投稿を保存」「カスタムフィード」。Akkoma も同じ呼び名・DM は「非公開の返信」のまま）。ほかにアカウントのアイコンを Mastodon でも既定で丸にし、形の設定をどのアカウントでも出す [#1437](https://github.com/pooza/capsicum/issues/1437)（Akkoma は角丸のまま）、Android（Google Play）と Windows（Microsoft Store）でもストアの新しいバージョンを知らせる [#1416](https://github.com/pooza/capsicum/issues/1416)（プライバシーの申告は変えない判断を [store-release-guide.md](store-release-guide.md) §1.5 に残した）、デッキの「すべてのお知らせ」でリアクションを付け外しする [#1418](https://github.com/pooza/capsicum/issues/1418) と返ってきたサーバーの分から出す [#1419](https://github.com/pooza/capsicum/issues/1419)、Misskey の自分のプロフィールから「デコる」[#1431](https://github.com/pooza/capsicum/issues/1431)、ほかのサーバーの投稿で反応した人の一覧が空に出る [#1432](https://github.com/pooza/capsicum/issues/1432)、URL の直後の全角の句読点・括弧の数え方 [#1436](https://github.com/pooza/capsicum/issues/1436)、v2.15 の送り分 [#1428](https://github.com/pooza/capsicum/issues/1428)、リノートの取り消しのテスト [#1430](https://github.com/pooza/capsicum/issues/1430)。**2026-12-04 に全 5 プラットフォームの公開を確認した**（iOS / macOS は `READY_FOR_SALE`・Android は production の versionCode 226・Windows は Microsoft Store が `2.16.226.0`・Linux AppImage は [GitHub Release v2.16.0](https://github.com/pooza/capsicum/releases/tag/v2.16.0)）。
+最新リリース: **v2.17.0**（2026-12-09 タグ、build 229、リリース PR [#1460](https://github.com/pooza/capsicum/pull/1460)、merge `7a00e62d`）。**大更新は Akkoma の取りこぼしの棚卸し [#1410](https://github.com/pooza/capsicum/issues/1410) と、その bug の手当て**（棚卸しは [akkoma-gap-inventory.md](akkoma-gap-inventory.md)）。公開範囲の「ローカル限定」を「公開」と読んで連合に出していた [#1440](https://github.com/pooza/capsicum/issues/1440)（「ローカルのみ」として投稿・返信・再編集・下書き・既定で扱う）、v1 のフィルターを読み込んで当てる [#1444](https://github.com/pooza/capsicum/issues/1444)（読み込みだけ・⚠ akkoma-fe には作る画面が無く「単語フィルタ」は別物と出荷直前に分かった ＝ 作成・変更は [#1445](https://github.com/pooza/capsicum/issues/1445)、単語フィルタは [#1462](https://github.com/pooza/capsicum/issues/1462)、どちらも v2.18）、ほかに [#1441](https://github.com/pooza/capsicum/issues/1441) / [#1442](https://github.com/pooza/capsicum/issues/1442) / [#1443](https://github.com/pooza/capsicum/issues/1443) / [#1446](https://github.com/pooza/capsicum/issues/1446) / [#1447](https://github.com/pooza/capsicum/issues/1447) / [#1448](https://github.com/pooza/capsicum/issues/1448)。ほかに App Store 版でも新しいバージョンを知らせる [#1417](https://github.com/pooza/capsicum/issues/1417)、アンケート付きの投稿で投稿し直しのメニューを出さない [#1439](https://github.com/pooza/capsicum/issues/1439)、簡易投稿バーが投稿の既定を使わない [#1457](https://github.com/pooza/capsicum/issues/1457)、Linux の CPU 使用率 [#1427](https://github.com/pooza/capsicum/issues/1427)（動く画像の設定・既定は電源で切り替える「自動」）、v2.16 の送り分 [#1438](https://github.com/pooza/capsicum/issues/1438)。**2026-12-10 に全 5 プラットフォームの公開を確認した**（iOS / macOS は `READY_FOR_SALE`・Android は production の versionCode 229・Windows は pooza が確認・Linux AppImage は [GitHub Release v2.17.0](https://github.com/pooza/capsicum/releases/tag/v2.17.0)）。スクリーンショットは v2.16 の変更（丸いアイコン・「いいね」）が写る 9 枚を撮り直した（`screenshots/2.17/`）。
 
-⚠ リリース前レビュー（5 観点 + Codex）は 🔴 0 件。🟡（すべてのお知らせの取り直しで一覧が空になる・2 回押しで古い値に戻る・文言・Akkoma の判定の重複ほか）は `68a1aca9` / `ad0befe3` で直してから 226 を作った。Codex は初回・締めとも指摘なし。🟢 は [#1438](https://github.com/pooza/capsicum/issues/1438)（v2.17）。スクリーンショットは撮り直しを見送った（リリース PR の本文に記録・v2.17 で撮り直す）。⚠ **確かめだけ v2.17 へ送った**: #1416（ストア版の通知は次の版が出てはじめて見える）。#1417 は v2.17 へ移した。
+⚠ リリース前レビュー（5 観点 + Codex）は 🔴 1 件（起動時の復元で Akkoma のフィルターがサーバーの判別より先に読まれて効かない）を `e898b3bd` で直した。締めの Codex の P2（下書きを戻すと選んでいない「ローカルのみ」が既定を上書き）は `bfb83018`、撮影中に見つけた「操作付きの帯が時間で消えない」（Flutter の既定）は `b0aaa715`（ソース検査 `snackbar_persist_guard_test`）。提出は 229（フィルターの画面の「Web で作って」の案内をやめた `602e7ecc`）。🟢 は [#1461](https://github.com/pooza/capsicum/issues/1461)（v2.18）。⚠ 手順の抜け: §4.3 のあと §4.4（マージとタグ）を飛ばして MSIX / AppImage を手で dispatch しかけた（取り消した）。
 
 過去リリースの詳細ログは [archive/release-log.md](archive/release-log.md) に退避した（正本は [GitHub Releases](https://github.com/pooza/capsicum/releases) / Milestones）。マイルストーン移行時のログトリム手順は [milestone-transition スキル](../.claude/skills/milestone-transition/SKILL.md) の step 7。
 

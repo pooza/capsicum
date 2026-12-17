@@ -18,6 +18,9 @@ class _FakeAdapter extends Mock
   String get host => 'mstdn.example';
 
   @override
+  FilterShape get filterShape => FilterShape.mastodonV2;
+
+  @override
   Future<ServerFilter> createFilter(FilterDraft draft) async {
     created = draft;
     return ServerFilter(
@@ -41,6 +44,12 @@ class _FakeAdapter extends Mock
 
   @override
   Future<void> deleteFilter(String id) async => deleted = id;
+}
+
+/// #1445: Akkoma（v1）の形。1 件 1 語・名前なし・`account` と「ぼかす」なし。
+class _AkkomaAdapter extends _FakeAdapter {
+  @override
+  FilterShape get filterShape => FilterShape.akkomaV1;
 }
 
 const _existing = ServerFilter(
@@ -105,6 +114,44 @@ void main() {
     });
     expect(draft.expiry, isA<NoFilterExpiry>());
     expect(find.byType(FilterEditScreen), findsNothing, reason: '保存したら閉じる');
+  });
+
+  group('#1445 Akkoma（v1 の形）', () {
+    testWidgets('名前の欄・キーワードの追加・選べない適用先と動作を出さない', (tester) async {
+      await _pump(tester, _AkkomaAdapter());
+      expect(find.widgetWithText(TextField, '名前'), findsNothing);
+      expect(find.text('キーワードを追加'), findsNothing);
+      expect(find.byTooltip('このキーワードを外す'), findsNothing);
+      expect(
+        find.text(filterContextLabel(FilterContext.account)),
+        findsNothing,
+        reason: '⚠ Akkoma に送ると 422',
+      );
+      expect(find.text(filterActionLabel(FilterAction.blur)), findsNothing);
+      expect(find.text(filterActionLabel(FilterAction.hide)), findsOneWidget);
+    });
+
+    testWidgets('語そのものを名前にして作る', (tester) async {
+      final adapter = _AkkomaAdapter();
+      await _pump(tester, adapter);
+      await tester.enterText(find.widgetWithText(TextField, 'キーワード'), 'ネタバレ');
+      await tester.tap(find.text('保存'));
+      await tester.pumpAndSettle();
+
+      final draft = adapter.created!;
+      expect(draft.title, 'ネタバレ');
+      expect(draft.keywords.single.keyword, 'ネタバレ');
+      expect(draft.contexts, isNot(contains(FilterContext.account)));
+    });
+
+    testWidgets('⚠ 語が空なら保存しない', (tester) async {
+      final adapter = _AkkomaAdapter();
+      await _pump(tester, adapter);
+      await tester.tap(find.text('保存'));
+      await tester.pumpAndSettle();
+      expect(adapter.created, isNull);
+      expect(find.text('キーワードを入れてください'), findsOneWidget);
+    });
   });
 
   testWidgets('⚠ 名前が空なら保存しない', (tester) async {

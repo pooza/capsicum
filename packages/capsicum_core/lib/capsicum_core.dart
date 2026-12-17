@@ -50,6 +50,7 @@ export 'src/social/capabilities.dart';
 // Feature interfaces
 export 'src/social/interfaces/achievement_support.dart';
 export 'src/social/interfaces/announcement_support.dart';
+export 'src/social/interfaces/annual_report_support.dart';
 export 'src/social/interfaces/antenna_support.dart';
 export 'src/social/interfaces/avatar_decoration_support.dart';
 export 'src/social/interfaces/bookmark_support.dart';
@@ -75,6 +76,7 @@ export 'src/social/interfaces/local_only_post_support.dart';
 export 'src/social/interfaces/login_support.dart';
 export 'src/social/interfaces/marker_support.dart';
 export 'src/social/interfaces/media_update_support.dart';
+export 'src/social/interfaces/misskey_family.dart';
 export 'src/social/interfaces/mulukhiya_repost_support.dart';
 export 'src/social/interfaces/notification_read_support.dart';
 export 'src/social/interfaces/notification_stream_support.dart';

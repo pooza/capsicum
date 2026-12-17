@@ -1649,7 +1649,8 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen>
                     context,
                     'フォロー',
                     user.followingCount,
-                    hidden: user.followingCountHidden,
+                    // ⚠ Akkoma は本人には本当の数を返すので、本人の 0 は本当の 0（#1461）。
+                    hidden: !_isOwnProfile && user.followingCountHidden,
                   ),
                 ),
                 const SizedBox(width: 24),
@@ -1663,7 +1664,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen>
                     context,
                     'フォロワー',
                     user.followersCount,
-                    hidden: user.followersCountHidden,
+                    hidden: !_isOwnProfile && user.followersCountHidden,
                   ),
                 ),
               ],

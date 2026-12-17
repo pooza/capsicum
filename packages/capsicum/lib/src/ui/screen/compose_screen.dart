@@ -991,25 +991,35 @@ class _ComposeScreenState extends ConsumerState<ComposeScreen>
   /// （`selectedItemBuilder` は items と同じ順で引かれる）、絞り込みを片方だけに
   /// 書くと**閉じているボタンに別の範囲の名前が出る**。しかも範囲が 1 つだけの
   /// サーバーでは食い違わないので、**テストでも手元でも気づけない。**
-  List<PostScope> _scopeValues(WidgetRef ref) {
-    final selectable = selectableScopes(ref.read(currentAdapterProvider));
-    return PostScope.values
-        .where((s) => selectable.contains(s) || s == _scope)
-        .toList(growable: false);
+  ///
+  /// ⚠ Akkoma では末尾に「ローカル限定」が付く (#1458・[scopeChoices])。
+  List<ScopeChoice> _scopeValues(WidgetRef ref) {
+    final adapter = ref.read(currentAdapterProvider);
+    final selectable = selectableScopes(adapter);
+    return scopeChoices(
+      adapter,
+      PostScope.values.where((s) => selectable.contains(s) || s == _scope),
+    );
   }
 
-  List<DropdownMenuItem<PostScope>> _scopeItems(WidgetRef ref) {
+  /// いま選ばれている選択肢 (#1458)。
+  ScopeChoice _currentScopeChoice(BackendAdapter? adapter) =>
+      currentScopeChoice(adapter, _scope, localOnly: _localOnly);
+
+  List<DropdownMenuItem<ScopeChoice>> _scopeItems(WidgetRef ref) {
     final adapter = ref.read(currentAdapterProvider);
-    return _scopeValues(ref).map((scope) {
-      final display = postScopeDisplay(scope, adapter);
+    return _scopeValues(ref).map((choice) {
       return DropdownMenuItem(
-        value: scope,
+        value: choice,
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(display.icon, size: 16),
+            Icon(scopeChoiceIcon(choice, adapter), size: 16),
             const SizedBox(width: 4),
-            Text(display.label, style: const TextStyle(fontSize: 13)),
+            Text(
+              scopeChoiceLabel(choice, adapter),
+              style: const TextStyle(fontSize: 13),
+            ),
           ],
         ),
       );
@@ -2264,7 +2274,7 @@ class _ComposeScreenState extends ConsumerState<ComposeScreen>
 
     // Mastodon ではカスタム絵文字の前後にスペースが必要（Misskey は不要）。
     final isMastodon =
-        ref.read(currentAccountProvider)?.adapter is! ReactionSupport;
+        ref.read(currentAccountProvider)?.adapter is! MisskeyFamily;
     final isCustom = emoji.startsWith(':') && emoji.endsWith(':');
     final needsSpace = isCustom && isMastodon;
     final useZwsp = ref.read(emojiZeroWidthSpaceProvider);
@@ -4188,6 +4198,36 @@ class _ComposeScreenState extends ConsumerState<ComposeScreen>
       }),
   };
 
+  /// 公開範囲の選択肢（[ScopeChoice]）を選んだとき (#1458)。[_scopeSetters] と
+  /// 同じ理由でフィールドに一度だけ組む。
+  ///
+  /// - スイッチで見せるサーバー（Misskey）: 公開範囲だけを変える（スイッチは別）
+  /// - 公開範囲として見せるサーバー（Akkoma）: 「ローカル限定」なら公開 +
+  ///   ローカルのみ、ほかの範囲ならローカルのみを外す（排他の選択肢なので）
+  late final Map<ScopeChoice, VoidCallback> _scopeChoiceSetters = {
+    for (final scope in PostScope.values)
+      ScopeChoice(scope): () => _selectScopeChoice(ScopeChoice(scope)),
+    const ScopeChoice(PostScope.public, localOnly: true): () =>
+        _selectScopeChoice(
+          const ScopeChoice(PostScope.public, localOnly: true),
+        ),
+  };
+
+  void _selectScopeChoice(ScopeChoice choice) {
+    if (!localOnlyShownAsScope(ref.read(currentAdapterProvider))) {
+      _scopeSetters[choice.scope]!();
+      return;
+    }
+    setState(() {
+      _scope = choice.scope;
+      _localOnly = choice.localOnly;
+      // ⚠ 排他の選択肢なので、範囲を選んだ ＝ ローカルのみも選んだ (#1195)。
+      _chosen
+        ..add(ComposeDraftStore.chosenScope)
+        ..add(ComposeDraftStore.chosenLocalOnly);
+    });
+  }
+
   /// 投稿言語 / 引用許可のメニュー項目のコールバック (#971)。[_scopeSetters] と
   /// 同じ理由でフィールドに一度だけ組む。
   late final Map<String, VoidCallback> _languageSetters = {
@@ -4911,7 +4951,7 @@ class _ComposeScreenState extends ConsumerState<ComposeScreen>
           icon: Icons.menu_book_outlined,
           onSelected: busy ? null : _showWordPicker,
         ),
-      if (adapter is ReactionSupport)
+      if (adapter is MisskeyFamily)
         MenuActionEntry(
           label: 'MFM 装飾…',
           icon: Icons.palette_outlined,
@@ -4971,7 +5011,8 @@ class _ComposeScreenState extends ConsumerState<ComposeScreen>
           checked: _pollEnabled,
           onSelected: busy ? null : _togglePoll,
         ),
-      if (canPostLocalOnly(adapter))
+      // ⚠ Akkoma は公開範囲の「ローカル限定」で選ぶので、スイッチは出さない (#1458)。
+      if (canPostLocalOnly(adapter) && !localOnlyShownAsScope(adapter))
         MenuActionEntry(
           label: 'ローカルのみ',
           checked: _localOnly,
@@ -4984,13 +5025,12 @@ class _ComposeScreenState extends ConsumerState<ComposeScreen>
           // ツールバーの Dropdown と同じ母数にする (#1043)。⚠ **現在値を
           // 含めるのも同じ**（返信で「指名」が入っていると選択中の項目が
           // メニューから消え、何が選ばれているか分からなくなる）。
-          for (final scope in PostScope.values.where(
-            (s) => selectableScopes(adapter).contains(s) || s == _scope,
-          ))
+          // ⚠ Akkoma は末尾に「ローカル限定」(#1458)。
+          for (final choice in _scopeValues(ref))
             MenuActionEntry(
-              label: postScopeLabel(scope, adapter),
-              checked: _scope == scope,
-              onSelected: busy ? null : _scopeSetters[scope],
+              label: scopeChoiceLabel(choice, adapter),
+              checked: _currentScopeChoice(adapter) == choice,
+              onSelected: busy ? null : _scopeChoiceSetters[choice],
             ),
         ],
       ),
@@ -5157,8 +5197,8 @@ class _ComposeScreenState extends ConsumerState<ComposeScreen>
           active: _pollEnabled,
         ),
       // MFM 装飾の挿入メニュー (#688)。MFM 対応の Misskey でのみ出す
-      // （判定は ReactionSupport の有無、CLAUDE.md）。
-      if (adapter is ReactionSupport)
+      // （判定は MisskeyFamily の有無・#1449）。
+      if (adapter is MisskeyFamily)
         OverflowIconAction(
           key: 'mfm',
           onPressed: _sending ? null : _showMfmPicker,
@@ -5262,45 +5302,47 @@ class _ComposeScreenState extends ConsumerState<ComposeScreen>
     /// **設定だけで 375pt 中 300pt** を占めてアイコンが 1 つも出なくなっていた。
     /// ⚠ **表示文字を詰めても幅は詰まらない** —— 検査が文字列だけを見ていたので
     /// ここを捕まえられなかった。
+    final current = _currentScopeChoice(adapter);
     List<Widget> settings({required bool compact}) => [
       if (compact)
-        _compactMenu<PostScope>(
-          tooltip: '公開範囲: ${postScopeLabel(_scope, adapter)}',
+        _compactMenu<ScopeChoice>(
+          tooltip: '公開範囲: ${scopeChoiceLabel(current, adapter)}',
           child: _compactSetting(
-            icon: postScopeIcon(_scope, adapter),
-            label: compactSettingLabel(postScopeLabel(_scope, adapter)),
+            icon: scopeChoiceIcon(current, adapter),
+            label: compactSettingLabel(scopeChoiceLabel(current, adapter)),
           ),
           // ⚠ メニューは**フルラベル**。`items` と同じ顔ぶれを [_scopeValues] から
           // 引くので、送れない範囲が混ざることもない (#1043)。
           items: [
-            for (final scope in _scopeValues(ref))
+            for (final choice in _scopeValues(ref))
               PopupMenuItem(
-                value: scope,
+                value: choice,
                 child: _compactSetting(
-                  icon: postScopeIcon(scope, adapter),
-                  label: postScopeLabel(scope, adapter),
+                  icon: scopeChoiceIcon(choice, adapter),
+                  label: scopeChoiceLabel(choice, adapter),
                 ),
               ),
           ],
-          onSelected: (scope) => _scopeSetters[scope]!(),
+          onSelected: (choice) => _scopeChoiceSetters[choice]!(),
         )
       else
-        DropdownButton<PostScope>(
-          value: _scope,
+        DropdownButton<ScopeChoice>(
+          value: current,
           underline: const SizedBox.shrink(),
           isDense: true,
           style: TextStyle(fontSize: 13, color: onSurface),
           onChanged: _sending
               ? null
               : (value) {
-                  if (value != null) _scopeSetters[value]!();
+                  if (value != null) _scopeChoiceSetters[value]!();
                 },
           items: _scopeItems(ref),
         ),
       // ⚠ 間隔は `Wrap` の `spacing` が持つ (#1167)。以前は項目ごとに
       // `Padding(left: 8)` を足していたが、畳まれない行にしたので二重になる。
       // ⚠ 判定は [canPostLocalOnly]（#1440・Akkoma にも出す・本家 Mastodon には出さない）。
-      if (canPostLocalOnly(adapter))
+      // ⚠ Akkoma は公開範囲の「ローカル限定」で選ぶので、スイッチは出さない (#1458)。
+      if (canPostLocalOnly(adapter) && !localOnlyShownAsScope(adapter))
         if (compact)
           // ⚠ 狭い幅ではアイコンの切り替えにする（2026-09-28 pooza）。⚠⚠ **効いて
           // いるかは色と絵の両方で出す** —— 色だけだとテーマやコントラストの設定で

@@ -68,6 +68,11 @@ class Post {
   final bool sensitive;
   final Map<String, int> reactions;
   final String? myReaction;
+
+  /// 自分が付けたリアクションのすべて (#1449)。⚠ Akkoma は 1 人で複数付けられる
+  /// （Misskey は 1 つだけなので [myReaction] だけで足りる）。空なら
+  /// [myReaction] だけを見る（[isMyReaction]）。
+  final Set<String> myReactions;
   final Map<String, String> reactionEmojis;
   final String? inReplyToId;
   final Post? reblog;
@@ -158,6 +163,7 @@ class Post {
     this.sensitive = false,
     this.reactions = const {},
     this.myReaction,
+    this.myReactions = const {},
     this.reactionEmojis = const {},
     this.inReplyToId,
     this.reblog,
@@ -195,6 +201,10 @@ class Post {
   bool isHiddenIn(FilterContext context) =>
       filterVerdictFor(context)?.action == FilterAction.hide;
 
+  /// [reaction] を自分が付けているか (#1449)。
+  bool isMyReaction(String reaction) =>
+      myReaction == reaction || myReactions.contains(reaction);
+
   /// 派生オブジェクトを生成する。enrich パイプライン（IsCatEnricher 等）の
   /// author / reblog 差し替え、添付説明（ALT）編集後の attachments 差し替え等で
   /// 使用。フィールド追加時の取りこぼし防止のため、新フィールドの追加はここに
@@ -227,6 +237,7 @@ class Post {
     sensitive: sensitive,
     reactions: reactions,
     myReaction: myReaction,
+    myReactions: myReactions,
     reactionEmojis: reactionEmojis,
     inReplyToId: inReplyToId,
     reblog: reblog ?? this.reblog,

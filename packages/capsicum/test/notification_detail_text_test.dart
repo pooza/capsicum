@@ -25,6 +25,25 @@ void main() {
     followRequestMessage: followRequestMessage,
   );
 
+  test('#1449 Akkoma の引っ越しは引っ越し先を出す', () {
+    expect(
+      notificationDetailText(
+        Notification(
+          id: 'n1',
+          type: NotificationType.move,
+          createdAt: DateTime.utc(2026, 12, 12),
+          moveTarget: const User(
+            id: '3',
+            username: 'cure',
+            displayName: 'キュア',
+            host: 'new.example',
+          ),
+        ),
+      ),
+      'キュア (@cure@new.example) へ引っ越しました',
+    );
+  });
+
   test('ロール名を出す', () {
     expect(
       notificationDetailText(

@@ -31,6 +31,16 @@ class MastodonNotification {
   /// **その配列に載っていない種別に対して**返る。
   final MastodonNotificationFallback? fallback;
 
+  /// Akkoma の `pleroma:emoji_reaction` の絵文字 (#1449)。カスタム絵文字なら
+  /// `:code:`、Unicode ならそのまま。それ以外の種別・本家の Mastodon は null。
+  final String? emoji;
+
+  /// 同じく、カスタム絵文字の画像の URL (#1449)。
+  final String? emojiUrl;
+
+  /// Akkoma の `move` の引っ越し先 (#1449)。それ以外は null。
+  final MastodonAccount? target;
+
   const MastodonNotification({
     required this.id,
     required this.type,
@@ -41,6 +51,9 @@ class MastodonNotification {
     this.event,
     this.moderationWarning,
     this.fallback,
+    this.emoji,
+    this.emojiUrl,
+    this.target,
   });
 
   factory MastodonNotification.fromJson(Map<String, dynamic> json) =>

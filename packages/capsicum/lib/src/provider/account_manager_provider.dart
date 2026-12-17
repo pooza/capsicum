@@ -357,7 +357,7 @@ class AccountManagerNotifier extends Notifier<AccountManagerState> {
     // フォークの偽 Mastodon 互換版で name/icon が化けないよう型ヒントを渡す (#827)。
     ServerMetadataCache.instance.fetch(
       account.key.host,
-      preferMisskey: account.adapter is ReactionSupport,
+      preferMisskey: account.adapter is MisskeyFamily,
     );
 
     // ログインしたときに、外れていたお知らせボットのフォローを戻す (#1402)。
@@ -432,7 +432,7 @@ class AccountManagerNotifier extends Notifier<AccountManagerState> {
     // フォークの偽 Mastodon 互換版で name/icon が化けないよう型ヒントを渡す (#827)。
     ServerMetadataCache.instance.fetch(
       live.key.host,
-      preferMisskey: live.adapter is ReactionSupport,
+      preferMisskey: live.adapter is MisskeyFamily,
     );
   }
 
@@ -659,7 +659,7 @@ class AccountManagerNotifier extends Notifier<AccountManagerState> {
     final metadata = await ServerMetadataCache.instance.fetch(
       host,
       forceRefresh: force,
-      preferMisskey: before.adapter is ReactionSupport,
+      preferMisskey: before.adapter is MisskeyFamily,
     );
     final version = metadata?.softwareVersion;
     if (version == null) return;
@@ -1071,7 +1071,7 @@ class AccountManagerNotifier extends Notifier<AccountManagerState> {
       for (final account in restored) {
         ServerMetadataCache.instance.fetch(
           account.key.host,
-          preferMisskey: account.adapter is ReactionSupport,
+          preferMisskey: account.adapter is MisskeyFamily,
         );
       }
     }
@@ -1305,7 +1305,7 @@ class AccountManagerNotifier extends Notifier<AccountManagerState> {
     // フォークの偽 Mastodon 互換版で name/icon が化けないよう型ヒントを渡す (#827)。
     ServerMetadataCache.instance.fetch(
       account.key.host,
-      preferMisskey: account.adapter is ReactionSupport,
+      preferMisskey: account.adapter is MisskeyFamily,
     );
   }
 

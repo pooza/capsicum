@@ -22,14 +22,16 @@ String tabLabel(
   TabType tab,
   bool isMastodon,
   DecentralizedBackendAdapter? adapter,
-  List<PostList> allLists,
-) {
+  List<PostList> allLists, {
+  bool compact = false,
+}) {
   return switch (tab) {
     TimelineTab(:final type) => timelineTypeLabel(
       ref,
       type,
       isMastodon: isMastodon,
       adapter: adapter,
+      compact: compact,
     ),
     ListTab(:final id, :final name) =>
       name ?? allLists.where((l) => l.id == id).firstOrNull?.title ?? id,
@@ -53,12 +55,13 @@ String columnTabLabel(
   WidgetRef ref,
   TabType tab,
   DecentralizedBackendAdapter? adapter,
-  List<PostList> lists,
-) {
+  List<PostList> lists, {
+  bool compact = false,
+}) {
   final isMastodon =
       adapter != null &&
       !adapter.capabilities.supportedTimelines.contains(TimelineType.social);
-  return tabLabel(ref, tab, isMastodon, adapter, lists);
+  return tabLabel(ref, tab, isMastodon, adapter, lists, compact: compact);
 }
 
 /// 周りのスコープ（カラムのアカウント）で [tab] のラベルを出す（#1420）。
@@ -68,11 +71,16 @@ String columnTabLabel(
 ///
 /// リスト名はキーに持たない（決定済み事項 4）ので、実行時に一覧から引く。
 /// ⚠ リスト以外のカラム・リストに対応しないアカウントで、一覧の取得を起こさない。
-String columnTabLabelInScope(WidgetRef ref, TabType tab) => columnTabLabel(
+String columnTabLabelInScope(
+  WidgetRef ref,
+  TabType tab, {
+  bool compact = false,
+}) => columnTabLabel(
   ref,
   tab,
   ref.watch(currentAdapterProvider),
   watchListsForLabels(ref, hasListTab: tab is ListTab),
+  compact: compact,
 );
 
 /// ラベルに使うリストの一覧を、要るときだけ引く（#1420 → v2.15 のリリース前
@@ -211,6 +219,10 @@ UserListFetcher? userListFetcher(
         type: tab.reaction,
         query: query(cursor),
       ),
+      // Akkoma (#1449)。⚠ 本家の Mastodon には口が無い。
+      final MastodonAdapter a when a.supportsReactions =>
+        (cursor) =>
+            a.getReactedBy(id, type: tab.reaction, query: query(cursor)),
       _ => null,
     },
     _ => null,

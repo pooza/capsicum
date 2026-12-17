@@ -13,6 +13,7 @@ import '../../provider/server_config_provider.dart';
 import '../../service/tco_resolver.dart';
 import '../../util/emoji_url.dart';
 import '../../util/notification_filter.dart';
+import '../util/annual_report_link.dart';
 import '../util/deck_navigation.dart';
 import '../util/fediverse_link.dart';
 import '../util/hashtag_actions.dart';
@@ -172,6 +173,14 @@ class _NotificationTileState extends ConsumerState<NotificationTile> {
     );
   }
 
+  /// 年間まとめを開く (#1467)。実績と同じく自分宛てなので、対象は現在の
+  /// アカウント（デッキのカラムではそのカラムのアカウント）。
+  void _openAnnualReport(BuildContext context) {
+    final account = ref.read(currentAccountProvider);
+    if (account == null) return;
+    unawaited(openAnnualReport(context, account));
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -223,6 +232,10 @@ class _NotificationTileState extends ConsumerState<NotificationTile> {
           // 1 往復になる）。
           : notification.export != null
           ? () => unawaited(_openExportedFile(context, notification.export!))
+          // 年間まとめ (#1467): ドロワーの「Wrapstodon」と同じ処理で開く
+          // （作成済みでなければ作成を依頼して待つ）。
+          : notification.type == NotificationType.annualReport
+          ? () => _openAnnualReport(context)
           // 関係の切断・モデレーション警告 (#1084): 対応する画面が capsicum に
           // 無いので、WebUI の「詳細を確認」と同じページをブラウザで開く。
           : moderationUri != null
@@ -442,7 +455,7 @@ class _NotificationTileState extends ConsumerState<NotificationTile> {
                     );
                   },
                 ),
-              if (adapter is ReactionSupport)
+              if (reactionSupportOf(adapter) != null)
                 ListTile(
                   leading: const Icon(Icons.add_reaction_outlined),
                   title: const Text('リアクション'),
@@ -616,7 +629,7 @@ class _NotificationTileState extends ConsumerState<NotificationTile> {
       context: context,
       shortcode: shortcode,
       emojiUrl: emojiUrl,
-      onReact: adapter is ReactionSupport
+      onReact: reactionSupportOf(adapter) != null
           ? () => _runReactionAction(
               messenger,
               adapter as BackendAdapter,
@@ -642,7 +655,7 @@ class _NotificationTileState extends ConsumerState<NotificationTile> {
   void _showEmojiPicker(BuildContext context) {
     final account = ref.read(currentAccountProvider);
     final adapter = account?.adapter;
-    if (adapter is! ReactionSupport) return;
+    if (reactionSupportOf(adapter) == null) return;
 
     final post = notification.post;
     if (post == null) return;
@@ -849,6 +862,9 @@ class _NotificationTileState extends ConsumerState<NotificationTile> {
   String? _resolveReactionUrl(String reaction) {
     final isCustom = reaction.startsWith(':') && reaction.endsWith(':');
     if (!isCustom) return null;
+    // Akkoma は通知に画像の URL を載せる (#1449)。
+    final given = notification.reactionUrl;
+    if (given != null && given.isNotEmpty) return given;
     final stripped = reaction.substring(1, reaction.length - 1);
     final nameOnly = stripped.contains('@')
         ? stripped.substring(0, stripped.indexOf('@'))

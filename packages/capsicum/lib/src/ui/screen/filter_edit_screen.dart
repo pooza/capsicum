@@ -57,6 +57,9 @@ class _FilterEditScreenState extends ConsumerState<FilterEditScreen> {
 
   bool get _isNew => widget.filter == null;
 
+  /// サーバーで作れる形 (#1445)。Akkoma は 1 件 1 語・名前なし。
+  FilterShape get _shape => _support?.filterShape ?? FilterShape.mastodonV2;
+
   @override
   void initState() {
     super.initState();
@@ -81,6 +84,8 @@ class _FilterEditScreenState extends ConsumerState<FilterEditScreen> {
     final adapter = ref.read(currentAdapterProvider);
     _support = adapter is FilterSupport ? adapter as FilterSupport : null;
     _account = ref.read(currentAccountProvider);
+    // ⚠ 選べない適用先は外しておく（Akkoma は `account` を送ると 422・#1445）。
+    _contexts = _contexts.where(_shape.contexts.contains).toSet();
   }
 
   @override
@@ -108,7 +113,10 @@ class _FilterEditScreenState extends ConsumerState<FilterEditScreen> {
     }
     final filter = widget.filter;
     return FilterDraft(
-      title: _title.text.trim(),
+      // 名前の欄が無い形（Akkoma）は、語そのものが名前 (#1445)。
+      title: _shape.hasTitle
+          ? _title.text.trim()
+          : (keywords.firstOrNull?.keyword ?? ''),
       contexts: _contexts,
       action: _action,
       // ⚠ capsicum が知らない値は送り返す（読み捨てると保存のたびに消える・
@@ -128,7 +136,7 @@ class _FilterEditScreenState extends ConsumerState<FilterEditScreen> {
   }
 
   String? _validate(FilterDraft draft) {
-    if (draft.title.isEmpty) return '名前を入れてください';
+    if (_shape.hasTitle && draft.title.isEmpty) return '名前を入れてください';
     if (draft.contexts.isEmpty && draft.unknownContexts.isEmpty) {
       return '適用先を 1 つ以上選んでください';
     }
@@ -136,7 +144,7 @@ class _FilterEditScreenState extends ConsumerState<FilterEditScreen> {
     // 持たない。名前や期限を変えられるように、投稿があれば通す (#1293)。
     final hasStatuses = (widget.filter?.statusCount ?? 0) > 0;
     if (draft.keywords.isEmpty && !hasStatuses) {
-      return 'キーワードを 1 つ以上入れてください';
+      return _shape.singleKeyword ? 'キーワードを入れてください' : 'キーワードを 1 つ以上入れてください';
     }
     return null;
   }
@@ -234,6 +242,7 @@ class _FilterEditScreenState extends ConsumerState<FilterEditScreen> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final existingExpiry = widget.filter?.expiresAt;
+    final shape = _shape;
     return Scaffold(
       appBar: AppBar(
         title: Text(_isNew ? 'フィルターを作成' : 'フィルターを編集'),
@@ -256,26 +265,32 @@ class _FilterEditScreenState extends ConsumerState<FilterEditScreen> {
           child: ListView(
             padding: const EdgeInsets.symmetric(vertical: 8),
             children: [
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 16),
-                child: TextField(
-                  controller: _title,
-                  decoration: const InputDecoration(labelText: '名前'),
-                  maxLength: kFilterTitleMaxLength,
+              // ⚠ Akkoma（v1）は 1 件 1 語で名前を持たない (#1445)。
+              if (shape.hasTitle)
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 16),
+                  child: TextField(
+                    controller: _title,
+                    decoration: const InputDecoration(labelText: '名前'),
+                    maxLength: kFilterTitleMaxLength,
+                  ),
                 ),
-              ),
               _SectionHeader('キーワード'),
               for (final row in _keywords) _keywordTile(row),
-              Align(
-                alignment: Alignment.centerLeft,
-                child: TextButton.icon(
-                  icon: const Icon(Icons.add),
-                  label: const Text('キーワードを追加'),
-                  onPressed: () => setState(() => _keywords.add(_KeywordRow())),
+              if (!shape.singleKeyword)
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: TextButton.icon(
+                    icon: const Icon(Icons.add),
+                    label: const Text('キーワードを追加'),
+                    onPressed: () =>
+                        setState(() => _keywords.add(_KeywordRow())),
+                  ),
                 ),
-              ),
               _SectionHeader('適用先'),
-              for (final context in FilterContext.values)
+              for (final context in FilterContext.values.where(
+                shape.contexts.contains,
+              ))
                 CheckboxListTile(
                   value: _contexts.contains(context),
                   title: Text(filterContextLabel(context)),
@@ -300,7 +315,9 @@ class _FilterEditScreenState extends ConsumerState<FilterEditScreen> {
                 },
                 child: Column(
                   children: [
-                    for (final action in FilterAction.values)
+                    for (final action in FilterAction.values.where(
+                      shape.actions.contains,
+                    ))
                       RadioListTile<FilterAction>(
                         value: action,
                         title: Text(filterActionLabel(action)),
@@ -371,16 +388,19 @@ class _FilterEditScreenState extends ConsumerState<FilterEditScreen> {
             Text('単語全体', style: Theme.of(context).textTheme.labelSmall),
           ],
         ),
-        IconButton(
-          icon: const Icon(Icons.remove_circle_outline),
-          tooltip: 'このキーワードを外す',
-          onPressed: () => setState(() {
-            _keywords.remove(row);
-            if (row.id != null) _removedKeywordIds.add(row.id!);
-            row.controller.dispose();
-            if (_keywords.isEmpty) _keywords.add(_KeywordRow());
-          }),
-        ),
+        // ⚠ 1 語の形（Akkoma）では外せない（外すとフィルターごと消える意味に
+        // なるので、消すのは右上の削除で）。
+        if (!_shape.singleKeyword)
+          IconButton(
+            icon: const Icon(Icons.remove_circle_outline),
+            tooltip: 'このキーワードを外す',
+            onPressed: () => setState(() {
+              _keywords.remove(row);
+              if (row.id != null) _removedKeywordIds.add(row.id!);
+              row.controller.dispose();
+              if (_keywords.isEmpty) _keywords.add(_KeywordRow());
+            }),
+          ),
       ],
     ),
   );

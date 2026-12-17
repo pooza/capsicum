@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../model/account.dart';
 import '../model/account_key.dart';
 import '../service/sentry_op_failure.dart';
+import '../util/latest_tap.dart';
 import 'account_manager_provider.dart';
 import 'announcement_provider.dart';
 
@@ -176,10 +177,9 @@ class UnifiedAnnouncementNotifier
   /// 今の回の結果へ書き込まないように、始めたときの値と比べる。
   int _generation = 0;
 
-  /// (アカウント, お知らせ ID) ごとの、最後に押した付け外しの番号（v2.16 の
-  /// レビュー）。⚠ 素早く 2 回押すと、先に押した分の取り直しが後から着いて、
-  /// 後に押した分の値を上書きする。巻き戻し・取り直しは最後に押した分だけが行う。
-  final _reactionTaps = <(AccountKey, String), int>{};
+  /// (アカウント, お知らせ ID) ごとの、最後に押した付け外し（v2.16 のレビュー・
+  /// [LatestTapTracker]）。
+  final _reactionTaps = LatestTapTracker<(AccountKey, String)>();
 
   /// 今の回で全員が返ったら完了する（#1438）。⚠ `build()` は「全員が待ち」で
   /// すぐ返るので、引っ張って更新が `build()` の Future だけを待つと、くるくるが
@@ -337,10 +337,7 @@ class UnifiedAnnouncementNotifier
     }
     if (original == null) return;
 
-    final tapKey = (account.key, id);
-    final tap = (_reactionTaps[tapKey] ?? 0) + 1;
-    _reactionTaps[tapKey] = tap;
-    bool isLatestTap() => _reactionTaps[tapKey] == tap;
+    final isLatestTap = _reactionTaps.begin((account.key, id));
 
     void replace(Announcement Function(Announcement) update) {
       if (_generation != generation) return;

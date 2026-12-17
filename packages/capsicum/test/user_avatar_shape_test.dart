@@ -6,9 +6,9 @@ import 'package:mocktail/mocktail.dart';
 /// Mastodon 系（リアクションの口が無い）アダプタ。
 class _MastodonLike extends Mock implements DecentralizedBackendAdapter {}
 
-/// Misskey 系（[ReactionSupport] を持つ）アダプタ。
+/// Misskey 系（[MisskeyFamily] を持つ）アダプタ。
 class _MisskeyLike extends Mock
-    implements DecentralizedBackendAdapter, ReactionSupport {}
+    implements DecentralizedBackendAdapter, MisskeyFamily {}
 
 /// #1437: 形状の設定が「自動」のときのアイコンの形。
 void main() {

@@ -121,7 +121,7 @@
 | --- | --- |
 | **凍結・サイレンス・削除済みアカウントの表示** | ✅ **解決済み。**api-gap archive §9-6 に「凍結・削除済みのアカウントを普通のプロフィールとして表示している」と残っているが、**[#1055](https://github.com/pooza/capsicum/issues/1055) で両 SNS とも読むようになり**（`capsicum_core` の `User.suspended` / `silenced` / `deleted`）、**プロフィール画面に出ている**（`profile_screen.dart:1007`）。⚠ **archive 側の記述は 2026-08-31 時点のもの** |
 | 投稿の生テキスト（`/source`） | capsicum は投稿を編集しないので要らない。⚠ モロヘイヤが PUT の補完にサーバー側で使っているのは別の話 |
-| `endorsements` / `familiar_followers` / `suggestions` / `annual_reports` / `donation_campaigns` | **分類 C 既判定**（api-gap §5）。再判定しない |
+| `endorsements` / `familiar_followers` / `suggestions` / `donation_campaigns` | **分類 C 既判定**（api-gap §5）。再判定しない。⚠ `annual_reports` は [#1467](https://github.com/pooza/capsicum/issues/1467) で拾った（Wrapstodon への導線） |
 | `/notifications/requests` / `/notifications/policy` | [#992](https://github.com/pooza/capsicum/issues/992) へ回送済み（残りは [#1078](https://github.com/pooza/capsicum/issues/1078)） |
 
 ### 8-5. 方法論の知見（次の棚卸しへ）

@@ -136,6 +136,7 @@ bool misskeyRejectedExcludeTypes(Object? body) {
 
 class MisskeyAdapter extends DecentralizedBackendAdapter
     with
+        MisskeyFamily,
         AchievementSupport,
         AvatarDecorationSupport,
         BookmarkSupport,

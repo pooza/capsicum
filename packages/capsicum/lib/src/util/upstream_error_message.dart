@@ -98,7 +98,7 @@ Iterable<String> get misskeyErrorCodes => _misskeyErrorReasons.keys;
 /// `policies` に出るが、エラー時に追加の API を叩いてまで数字を出す価値は薄い。
 ///
 /// ⚠⚠ **「ブースト」「リノート」を直書きしない (#1027-C2)。**用語の正本は
-/// `reblogLabelProvider`（モロヘイヤの `reblog_label` → `ReactionSupport` の
+/// `reblogLabelProvider`（モロヘイヤの `reblog_label` → `MisskeyFamily` の
 /// 有無、の優先順）。ここは Misskey 専用の表なので素朴には「リノート」だが、
 /// **きゅあすきーは「リキュア！」**なので直書きすると**そのサーバーだけ
 /// エラー文言だけが他の全 UI と食い違う**。[reblogPlaceholder] を置き、

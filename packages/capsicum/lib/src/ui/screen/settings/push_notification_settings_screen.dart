@@ -408,6 +408,17 @@ class _AccountStatusTileState extends ConsumerState<_AccountStatusTile> {
   }
 }
 
+/// [adapter] のアカウントで、種類ごとに切り替えられる分類 (#1449)。
+///
+/// ⚠ 「リアクション」は、そのアカウントでリアクションを付けられるときだけ
+/// （Akkoma）。本家の Mastodon には無い種別で、出しても効かない。
+@visibleForTesting
+List<PushAlertCategory> pushAlertCategoriesFor(Object? adapter) => [
+  for (final c in PushAlertCategory.values)
+    if (c != PushAlertCategory.reaction || reactionSupportOf(adapter) != null)
+      c,
+];
+
 /// 受け取る通知の種類 (#1411)。押すとシートで種類ごとに切り替える。
 ///
 /// ⚠ 切り替えは閉じたときにまとめて送る（購読し直す）。1 つ切り替えるたびに
@@ -427,6 +438,10 @@ class _PushAlertTypesTile extends StatefulWidget {
 class _PushAlertTypesTileState extends State<_PushAlertTypesTile> {
   String get _storageKey => widget.account.key.toStorageKey();
 
+  /// このアカウントで切り替えられる分類 (#1449)。
+  List<PushAlertCategory> get _categories =>
+      pushAlertCategoriesFor(widget.account.adapter);
+
   Future<void> _open() async {
     final before = PushMutedAlerts.mutedFor(_storageKey);
     final messenger = ScaffoldMessenger.of(context);
@@ -434,7 +449,8 @@ class _PushAlertTypesTileState extends State<_PushAlertTypesTile> {
       context: context,
       showDragHandle: true,
       isScrollControlled: true,
-      builder: (_) => PushAlertTypesSheet(initialMuted: before),
+      builder: (_) =>
+          PushAlertTypesSheet(initialMuted: before, categories: _categories),
     );
     if (after == null || setEquals(after, before)) return;
     try {
@@ -458,7 +474,10 @@ class _PushAlertTypesTileState extends State<_PushAlertTypesTile> {
 
   @override
   Widget build(BuildContext context) {
-    final muted = PushMutedAlerts.mutedFor(_storageKey);
+    final categories = _categories;
+    final muted = PushMutedAlerts.mutedFor(
+      _storageKey,
+    ).where(categories.contains).toSet();
     return Padding(
       padding: const EdgeInsets.fromLTRB(40, 0, 0, 4),
       child: ListTile(
@@ -468,8 +487,8 @@ class _PushAlertTypesTileState extends State<_PushAlertTypesTile> {
         subtitle: Text(
           muted.isEmpty
               ? 'すべて'
-              : '${PushAlertCategory.values.length - muted.length} / '
-                    '${PushAlertCategory.values.length} 種類',
+              : '${categories.length - muted.length} / '
+                    '${categories.length} 種類',
         ),
         trailing: const Icon(Icons.chevron_right),
         onTap: _open,
@@ -482,9 +501,17 @@ class _PushAlertTypesTileState extends State<_PushAlertTypesTile> {
 /// 返す。⚠ 引っ張って閉じたときは null（変えない）。
 @visibleForTesting
 class PushAlertTypesSheet extends StatefulWidget {
-  const PushAlertTypesSheet({super.key, required this.initialMuted});
+  const PushAlertTypesSheet({
+    super.key,
+    required this.initialMuted,
+    this.categories = PushAlertCategory.values,
+  });
 
   final Set<PushAlertCategory> initialMuted;
+
+  /// 出す分類 (#1449)。⚠ リアクションは Akkoma のアカウントだけ
+  /// （[pushAlertCategoriesFor]）。
+  final List<PushAlertCategory> categories;
 
   @override
   State<PushAlertTypesSheet> createState() => _PushAlertTypesSheetState();
@@ -516,7 +543,7 @@ class _PushAlertTypesSheetState extends State<PushAlertTypesSheet> {
                 style: TextStyle(fontSize: 13),
               ),
             ),
-            for (final category in PushAlertCategory.values)
+            for (final category in widget.categories)
               SwitchListTile(
                 key: ValueKey('push-alert-${category.name}'),
                 title: Text(pushAlertCategoryLabel(category)),

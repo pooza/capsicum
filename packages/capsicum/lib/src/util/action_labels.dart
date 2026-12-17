@@ -27,10 +27,10 @@ import '../model/account.dart';
 /// モロヘイヤの `reblog_label`（例: キュアスタ！の「リキュア！」）があれば
 /// それを優先し、無ければ backend の種別で分岐する。
 ///
-/// ⚠ **判定は `adapter is ReactionSupport`**（docs/CLAUDE.md の機能マッピング）。
+/// ⚠ **判定は `adapter is MisskeyFamily`**（#1449・docs/product-policy.md の機能マッピング）。
 /// Misskey 判定をここ以外の形で書かないこと。
 String reblogLabelFrom(MulukhiyaService? mulukhiya, Object? adapter) =>
-    mulukhiya?.reblogLabel ?? (adapter is ReactionSupport ? 'リノート' : 'ブースト');
+    mulukhiya?.reblogLabel ?? (adapter is MisskeyFamily ? 'リノート' : 'ブースト');
 
 /// いいね（Mastodon のお気に入り）/ リアクションの呼称 (#1238)。
 ///
@@ -43,7 +43,7 @@ String reblogLabelFrom(MulukhiyaService? mulukhiya, Object? adapter) =>
 /// （同じアダプタを通る）も「いいね」になる（2026-12-03 pooza）。⚠ Misskey の
 /// 「お気に入り」はブックマーク相当の別機能で、[BookmarkLabels] の側にある。
 String favouriteLabelFrom(Object? adapter) =>
-    adapter is ReactionSupport ? 'リアクション' : 'いいね';
+    adapter is MisskeyFamily ? 'リアクション' : 'いいね';
 
 /// リスト（Mastodon 5.0 の「カスタムフィード」）の呼称 (#1373)。
 ///
@@ -54,20 +54,20 @@ String favouriteLabelFrom(Object? adapter) =>
 /// 「ホームおよびリスト」）は上流の ja.yml に揃える側で、5.0.0 でも変わって
 /// いないので、ここを通さない。
 String listLabelFrom(Object? adapter) =>
-    adapter is ReactionSupport ? 'リスト' : 'カスタムフィード';
+    adapter is MisskeyFamily ? 'リスト' : 'カスタムフィード';
 
 /// いいねした投稿の一覧の見出し (#1373・上流の `navigation_bar.liked_posts`)。
 ///
 /// 一覧は [FavoriteSupport] にだけある（Misskey には出さない・`home_menu`）。
 /// Misskey で呼ばれたときは [favouriteLabelFrom] と同じ呼び名に落とす。
 String favouritesListLabelFrom(Object? adapter) =>
-    adapter is ReactionSupport ? favouriteLabelFrom(adapter) : 'いいねした投稿';
+    adapter is MisskeyFamily ? favouriteLabelFrom(adapter) : 'いいねした投稿';
 
 /// 保存（Mastodon のブックマーク）/ お気に入り（Misskey）の文言 (#1373)。
 ///
 /// ⚠ **Misskey の「お気に入り」は意味的に Mastodon のブックマーク相当**で、
 /// Mastodon の「いいね」(`FavoriteSupport`) とは別機能（docs/CLAUDE.md の
-/// 機能マッピング）。呼び名だけ `ReactionSupport` の有無で切り替える。
+/// 機能マッピング）。呼び名だけ `MisskeyFamily` の有無で切り替える（#1449）。
 ///
 /// ⚠ **Mastodon 5.0 で操作名と一覧名が分かれた**（上流の `status.save`「投稿を
 /// 保存」/ `column.saved_posts`「保存した投稿」）。4.7 までは「ブックマーク」の
@@ -88,7 +88,7 @@ class BookmarkLabels {
 
   /// [adapter] の文脈での呼び名。[postLabel] は [postLabelFrom] の値。
   factory BookmarkLabels.from(Object? adapter, {String postLabel = '投稿'}) =>
-      adapter is ReactionSupport
+      adapter is MisskeyFamily
       ? const BookmarkLabels._(
           action: 'お気に入り',
           list: 'お気に入り',

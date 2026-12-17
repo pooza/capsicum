@@ -61,7 +61,7 @@ router.ex の Akkoma 固有の名前空間と、Mastodon にない互換スコ�
 | --- | --- | --- | --- | --- |
 | R | **絵文字リアクション一式** | 投稿の `pleroma.emoji_reactions`（`[{name, count, me, url, account_ids}]`）を `Post.reactions` に写す・付ける / 外す（`PUT` / `DELETE /api/v1/pleroma/statuses/:id/reactions/:emoji`）・誰が付けたか（`GET …/reactions`）・通知（B4）・プッシュ（B5） | 中（UI は Misskey 用の部品がある・`ReactionSupport` に載せる） | **段階 3 の主。最初に** |
 | C | **投稿の書式（content type）** | `content_type`（`text/plain` / `text/markdown` / `text/x.misskeymarkdown` / `text/html` / `text/bbcode`）を選んで送る。選択肢は `pleroma.metadata.post_formats`。再編集で元の書式を戻す（`akkoma.source` / `pleroma.content`・今は HTML を剥がして書式を失う） | 小〜中 | R の次 |
-| L | **公開範囲「ローカル限定」で投稿する** | B1 の直しの延長。`local` を `localOnly` に写し、送るときは `visibility=local` に戻す（Misskey の「連合なし」と同じ見せ方） | 小 | B1 と同時 |
+| L | **公開範囲「ローカル限定」で投稿する** | B1 の直しの延長。`local` を `localOnly` に写し、送るときは `visibility=local` に戻す（#1440 では Misskey の「連合なし」と同じスイッチで見せた → ⚠ **#1458 で公開範囲の 5 つめ「ローカル限定」に改めた**。呼び名は系統で分ける: Akkoma は公開範囲「ローカル限定」、Misskey はスイッチ「ローカルのみ」・2026-12-12 pooza） | 小 | B1 と同時 |
 | T | 翻訳を使えるかの判定 | v2 instance しか見ていないので Akkoma では常にオフ。`pleroma.metadata.features` か `/api/v1/akkoma/translation/languages` で判定する（staging は翻訳が無効なので、確かめは有効なサーバーが要る） | 小 | 枠に余裕があれば |
 | BT | バブル TL | `GET /api/v1/timelines/bubble`（管理者が選んだサーバーだけの TL）をタブ・カラムに足す | 小 | R の後 |
 | A | 管理者・モデレーターのバッジ | `pleroma.is_admin` / `is_moderator` を読む（Mastodon の `roles` の代わり） | 小 | 枠に余裕があれば |
@@ -106,7 +106,7 @@ WebUI 基準で「やる側はあるが見る側が無い」（#991 の形）と
 
 1. **bug は v2.17 で直す**: B1 + L（[#1440](https://github.com/pooza/capsicum/issues/1440)）・B2 / B3（[#1441](https://github.com/pooza/capsicum/issues/1441)）・B6（[#1442](https://github.com/pooza/capsicum/issues/1442)）・B7（[#1443](https://github.com/pooza/capsicum/issues/1443)）・B9（[#1446](https://github.com/pooza/capsicum/issues/1446)）・B10（[#1447](https://github.com/pooza/capsicum/issues/1447)）
 2. **R（リアクション一式・B4 / B5 を含む）は v2.18 の主**（[#1449](https://github.com/pooza/capsicum/issues/1449)）、**C（書式）は v2.19 の主**（[#1450](https://github.com/pooza/capsicum/issues/1450)）
-3. **B8 は読み込みだけ当てる**（[#1444](https://github.com/pooza/capsicum/issues/1444)・v2.17）。**編集は on-hold**（[#1445](https://github.com/pooza/capsicum/issues/1445)・再開の合図は Akkoma の利用者の要望）
+3. **B8 は読み込みだけ当てる**（[#1444](https://github.com/pooza/capsicum/issues/1444)・v2.17）。**編集は v2.18 で載せた**（[#1445](https://github.com/pooza/capsicum/issues/1445)・12-09 に on-hold を外した。akkoma-fe に作る画面が無いため。編集の画面を 1 件 1 語の形に絞って使う）
 4. **RV は送る**（[#1448](https://github.com/pooza/capsicum/issues/1448)・v2.17）
 5. **§6 の Mastodon にも効くもの**は末尾の枠（v2.19）へ: 編集履歴（[#1454](https://github.com/pooza/capsicum/issues/1454)）・ドメインブロック（[#1455](https://github.com/pooza/capsicum/issues/1455)）。フォロワーを外す・個人メモ・おすすめユーザーは起票しない（要望が出てから）
 

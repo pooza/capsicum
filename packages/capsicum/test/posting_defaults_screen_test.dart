@@ -2,6 +2,7 @@ import 'package:capsicum/src/model/account.dart';
 import 'package:capsicum/src/model/account_key.dart';
 import 'package:capsicum/src/provider/account_manager_provider.dart';
 import 'package:capsicum/src/ui/screen/posting_defaults_screen.dart';
+import 'package:capsicum/src/ui/util/post_scope_display.dart';
 import 'package:capsicum_backends/capsicum_backends.dart';
 import 'package:capsicum_core/capsicum_core.dart';
 import 'package:flutter/material.dart';
@@ -63,6 +64,10 @@ class _AkkomaAdapter extends _Adapter implements LocalOnlyPostSupport {
 
   @override
   bool localOnlyAllowedWith(PostScope scope) => scope == PostScope.public;
+
+  /// Akkoma は公開範囲の 5 つめ「ローカル限定」として見せる (#1458)。
+  @override
+  bool get localOnlyIsExclusiveScope => true;
 
   /// ⚠ Akkoma は保存しない (#1443)。
   @override
@@ -271,10 +276,18 @@ void main() {
         ),
       );
 
-      final tile = tester.widget<SwitchListTile>(
+      // #1458: Akkoma ではスイッチではなく、公開範囲の 5 つめ「ローカル限定」。
+      expect(
         find.byKey(const ValueKey('posting-defaults-local-only')),
+        findsNothing,
       );
-      expect(tile.value, isTrue);
+      final group = tester.widget<RadioGroup<ScopeChoice>>(
+        find.byType(RadioGroup<ScopeChoice>),
+      );
+      expect(
+        group.groupValue,
+        const ScopeChoice(PostScope.public, localOnly: true),
+      );
       await tester.tap(find.text('保存'));
       await tester.pumpAndSettle();
       expect(adapter.sent?.scope, PostScope.public);
@@ -299,6 +312,47 @@ void main() {
       await tester.pumpAndSettle();
       expect(adapter.sent?.scope, PostScope.followersOnly);
       expect(adapter.sent?.localOnly, isFalse);
+    });
+
+    // #1458: 排他の選択肢なので、「公開」を選んだらローカル限定は外れる
+    // （スイッチの頃は公開と組み合わさったまま残っていた）。
+    testWidgets('⚠ 「公開」を選ぶとローカル限定が外れる', (tester) async {
+      final (_, adapter) = await pump(
+        tester,
+        using: _AkkomaAdapter(),
+        user: const User(
+          id: 'me',
+          username: 'me',
+          defaultScope: PostScope.public,
+          defaultLocalOnly: true,
+        ),
+      );
+
+      await tester.tap(find.text('公開'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('保存'));
+      await tester.pumpAndSettle();
+      expect(adapter.sent?.scope, PostScope.public);
+      expect(adapter.sent?.localOnly, isFalse);
+    });
+
+    testWidgets('「ローカル限定」を選ぶと公開 + ローカルのみで送る', (tester) async {
+      final (_, adapter) = await pump(
+        tester,
+        using: _AkkomaAdapter(),
+        user: const User(
+          id: 'me',
+          username: 'me',
+          defaultScope: PostScope.followersOnly,
+        ),
+      );
+
+      await tester.tap(find.text('ローカル限定'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('保存'));
+      await tester.pumpAndSettle();
+      expect(adapter.sent?.scope, PostScope.public);
+      expect(adapter.sent?.localOnly, isTrue);
     });
 
     testWidgets('送れないサーバー（本家 Mastodon）には項目を出さない', (tester) async {

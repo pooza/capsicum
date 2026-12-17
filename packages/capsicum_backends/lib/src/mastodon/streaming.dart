@@ -32,6 +32,8 @@ class StreamSubscriptionRefused implements Exception {
 /// ⚠ **チャンネルは Mastodon に存在しない。**
 typedef MastodonStreamTarget = ({String stream, String? tag, String? list});
 
+/// [tab] を購読する Mastodon のストリーム。専用のストリームが無いタブは null
+/// （購読しない）。
 ///
 /// ⚠ [akkoma] が true なら「リモートのみ」は張らない (#1441)。Akkoma の
 /// `public:remote` は**特定のサーバーの TL**（`instance` 引数が必須の別物）で、
@@ -187,6 +189,7 @@ class MastodonStreaming with ReconnectTuning, StreamConnectionStateReporter {
     this.channelFactory,
     this.akkoma = false,
     this.clientFilters,
+    this.selfAccountId,
   });
 
   /// Akkoma 系のサーバーか (#1441)。張れない購読が違う（[mastodonCanStream]）。
@@ -194,6 +197,10 @@ class MastodonStreaming with ReconnectTuning, StreamConnectionStateReporter {
 
   /// Akkoma のフィルター (#1444)。⚠ 読み直しが届くよう、値ではなく取り出し方で持つ。
   final List<AkkomaV1Filter> Function()? clientFilters;
+
+  /// 自分のアカウントの id (#1463)。自分の投稿にフィルターを当てないため。
+  /// ⚠ [clientFilters] と同じく取り出し方で持つ。
+  final String? Function()? selfAccountId;
 
   Stream<Post> connect(TabType tab) {
     // 対応する stream を持たないタブは購読しない (#793 / #1098)。既定の 'user'
@@ -342,6 +349,7 @@ class MastodonStreaming with ReconnectTuning, StreamConnectionStateReporter {
           host,
           adminRoleIds: adminRoleIds,
           clientFilters: clientFilters?.call() ?? const [],
+          selfAccountId: selfAccountId?.call(),
         ),
       );
     } catch (e, st) {

@@ -45,7 +45,7 @@ Future<void> showReactionPickerSheet({
   account ??= ref.read(currentAccountProvider);
   final adapter = account?.adapter;
   if (account == null || adapter == null) return;
-  final guard = canReact ?? (a) => a is ReactionSupport;
+  final guard = canReact ?? (a) => reactionSupportOf(a) != null;
   if (!guard(adapter)) return;
 
   // シート builder / onSelected の遅延実行に備えた退避（#739 の詳細は

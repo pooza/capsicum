@@ -412,7 +412,7 @@ void main() {
   });
 
   /// #1027-C2: 用語の正本は `reblogLabelProvider`（モロヘイヤの `reblog_label`
-  /// → `ReactionSupport` の順）。
+  /// → `MisskeyFamily` の順）。
   ///
   /// ⚠⚠ **初版は「ブースト」で直書きされていた。**Misskey 専用の表なのに
   /// Mastodon 側の用語で、しかも**きゅあすきーは「リキュア！」**なので、

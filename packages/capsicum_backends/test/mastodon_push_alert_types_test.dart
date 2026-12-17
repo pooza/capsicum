@@ -62,9 +62,14 @@ void main() {
       'collection_update',
     };
 
-    test('上流の全 17 種を網羅している', () {
-      expect(pushAlertTypes.toSet(), upstreamTypes);
-      expect(pushAlertTypes, hasLength(17));
+    test('上流の全 17 種を網羅している（+ Akkoma のリアクション）', () {
+      // #1449: Akkoma の `pleroma:emoji_reaction` を足した。本家は知らない種別を
+      // 黙って落とすので、版で分けずに送る。
+      expect(pushAlertTypes.toSet(), {
+        ...upstreamTypes,
+        'pleroma:emoji_reaction',
+      });
+      expect(pushAlertTypes, hasLength(18));
     });
 
     test('⚠ #1204 で足した 10 種が入っている（起票時に抜けていたぶん）', () {

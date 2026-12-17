@@ -10,6 +10,7 @@ import 'package:window_manager/window_manager.dart';
 import '../../model/account.dart';
 import '../../model/deck_column.dart';
 import '../../provider/account_manager_provider.dart';
+import '../../provider/annual_report_provider.dart';
 import '../../provider/deck_provider.dart';
 import '../../provider/platform_providers.dart';
 import '../../provider/preferences_provider.dart';
@@ -20,6 +21,7 @@ import '../../url_helper.dart';
 import '../../util/action_labels.dart';
 import '../../util/oauth_scope_error.dart';
 import '../util/about_dialog.dart';
+import '../util/annual_report_link.dart';
 import '../util/deck_close_unlocked.dart';
 import '../util/deck_navigation.dart';
 import '../util/deck_tabs.dart';
@@ -277,6 +279,21 @@ List<HomeNavItem> buildHomeNavItems(
         icon: Icons.campaign_outlined,
         badge: unreadAnnouncements,
         onSelected: () => act(() => context.push('/announcements')),
+      ),
+    // 年間まとめ（Wrapstodon）(#1467)。⚠ **版では分岐しない。**サーバーに
+    // 状態を聞き、`ineligible`・口が無い（古い Mastodon・Akkoma）・期間外
+    // （12/10〜31 の外）なら出さない（Web の `nav_item.tsx` と同じ条件）。
+    if (current != null &&
+        adapter is AnnualReportSupport &&
+        annualReportVisible(
+          ref
+              .watch(annualReportStateProvider(current.key.toStorageKey()))
+              .valueOrNull,
+        ))
+      HomeNavItem(
+        title: 'Wrapstodon ${annualReportYear()}',
+        icon: Icons.auto_awesome,
+        onSelected: () => act(() => openAnnualReport(context, current)),
       ),
     if (adapter is ListSupport)
       HomeNavItem(

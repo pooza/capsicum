@@ -112,7 +112,7 @@ enum NowPlayingUrlProvider {
 
 /// アカウントアイコンの形状 (#372)。
 ///
-/// auto: #371 で確立した「Misskey 由来 (isCat または ReactionSupport adapter)
+/// auto: #371 で確立した「Misskey 由来 (isCat または MisskeyFamily の adapter)
 /// なら丸、それ以外は角丸」のフォールバック。
 /// circle: 強制的に丸 (size/2)。
 /// squircle: 強制的に角丸 (UserAvatar の borderRadius を使用)。猫耳 / アイコン

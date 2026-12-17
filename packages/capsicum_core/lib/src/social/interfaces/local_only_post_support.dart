@@ -17,6 +17,14 @@ abstract mixin class LocalOnlyPostSupport {
   /// 「ローカルのみ」と組み合わせられる公開範囲か。⚠ Akkoma は公開だけ。
   bool localOnlyAllowedWith(PostScope scope) => true;
 
+  /// 「ローカルのみ」を、公開範囲の 1 つ（排他の選択肢）として見せるか (#1458)。
+  ///
+  /// - Misskey: false（どの公開範囲とも組み合わさるスイッチ）
+  /// - Akkoma: true（`visibility=local` は 5 つめの公開範囲で、WebUI でも排他）
+  ///
+  /// ⚠ **見せ方だけの話。**中身（公開 + `localOnly`）と送る値は変えない。
+  bool get localOnlyIsExclusiveScope => false;
+
   /// 「連合」のタイムライン（REST）に、ローカルのみの投稿も載るか (#1440)。
   ///
   /// ⚠ Misskey のグローバルには載らない。Akkoma は、ログインしていれば載せて

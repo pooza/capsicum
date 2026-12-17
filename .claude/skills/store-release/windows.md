@@ -3,7 +3,7 @@
 Windows は fastlane を使わず GitHub Actions の windows-latest runner ジョブ ([.github/workflows/windows-release.yml](../../../.github/workflows/windows-release.yml)) でビルドする。**公式配布は Microsoft Store 単独**（[#760](https://github.com/pooza/capsicum/issues/760)、2026-07-02〜）:
 
 - **Microsoft Store 経由** ([#544](https://github.com/pooza/capsicum/issues/544)、2026-05-20 初回審査通過): Partner Center Web UI からの **手動 publish** ルートで Store 公開。**Windows 唯一の公式配布ルート**（[apps.microsoft.com/detail/9np2gr7m2w6p](https://apps.microsoft.com/detail/9np2gr7m2w6p)）
-- **自己署名 MSIX（draft Release 添付）は非公式・非サポート・案内しない**（[#423](https://github.com/pooza/capsicum/issues/423) の直配は #760 で表向き廃止、2026-07-05 に案内自体を全面停止、2026-07-19 にエンドユーザー向け `INSTALL.md` を削除）: CI は従来どおり `.msix` + `.cer` を draft Release に添付し**続ける**が、これは **pooza が Store 手動 publish 用に `.msix` を取り出す口**であって、エンドユーザー向けの配布経路ではない。**リリースノート・README・公式サイトのいずれでも import 手順を案内しない**（#599 の Store IAP が Store-install 版でしか動かず、直配版だと投げ銭できない非対称を避けるため）。内部ベータ / 開発検証用の import 手順は [install-internal-beta.ps1](../../../distribution/windows/install-internal-beta.ps1) に閉じる。Windows の配布は Microsoft Store 単独に一本化する
+- **自己署名 MSIX（Release 添付）は非公式・非サポート・使わないでほしい**（2026-12-12〜・リリースノートで明示する。下の「添付の MSIX の節」）。経緯（[#423](https://github.com/pooza/capsicum/issues/423) の直配は #760 で表向き廃止、2026-07-05 に案内自体を全面停止、2026-07-19 にエンドユーザー向け `INSTALL.md` を削除）: CI は従来どおり `.msix` + `.cer` を draft Release に添付し**続ける**が、これは **pooza が Store 手動 publish 用に `.msix` を取り出す口**であって、エンドユーザー向けの配布経路ではない。**リリースノート・README・公式サイトのいずれでも import 手順を案内しない**（#599 の Store IAP が Store-install 版でしか動かず、直配版だと投げ銭できない非対称を避けるため）。内部ベータ / 開発検証用の import 手順は [install-internal-beta.ps1](../../../distribution/windows/install-internal-beta.ps1) に閉じる。Windows の配布は Microsoft Store 単独に一本化する
 
 msstore CLI 経由の自動 publish は個人開発者アカウントから Entra ID テナント関連付け UI に到達できず引き続き保留。毎リリースの Store publish は **Partner Center Web UI から手動** が前提。
 
@@ -15,7 +15,9 @@ OV コード署名証明書 ([#534](https://github.com/pooza/capsicum/issues/534
 
 製品版を Store へ submit する前に、**release ビルドを実機で検証する経路**。iOS の TestFlight / Android の Play 内部トラックに対応する。v1.43 で投げ銭（[#599](https://github.com/pooza/capsicum/issues/599)）を release ビルド検証なしで製品版提出した反省（軽量な検証経路が未確立だった）から手順化した。経路は A の 1 つだけ（B の package flight は使わない）。
 
-**A. CI artifact sideload（軽量・既定）** — ほとんどの release ビルド検証はこれで足りる。
+⚠⚠ **Store 版ではない MSIX は、よほどでなければ入れない**（2026-12-12 pooza）。手で入れた MSIX（自己署名）は Store 版と同じパッケージ名でも、**Store が自分の配った版と見なさず、更新の候補に出さない**。開発用の Windows がこれで **2.8.1 に取り残され**、誰も気付かないまま「Store 版の確かめに使えない機」になっていた（#1416）。入れてよいのは、**Windows のネイティブ（C++）を触った版を、リリース前に実機で確かめるしかないとき**だけ。⚠⚠ **入れたら、確かめ終わったその場で Store 版へ戻す**（下の「戻す手順」）。
+
+**A. CI artifact sideload（やむを得ないときだけ）** — Windows のネイティブを触った版を、リリース前に確かめるしかないとき。
 
 CI（`windows-release.yml`）は tag 駆動に加え `packages/capsicum/windows/**` / `pubspec.yaml` 変更の **develop 向け** PR でも走り（⚠ main 向けのリリース PR では走らない・#1146。1.x の release ブランチは `gh workflow run windows-release.yml --repo pooza/capsicum --ref release/x.y.z` で回す）、署名済み `capsicum.msix` + `.cer` を `capsicum-msix` artifact として出す（保持 14 日）。これを取得して信頼ストア import + `Add-AppxPackage` するまでを [install-internal-beta.ps1](../../../distribution/windows/install-internal-beta.ps1) が 1 コマンドに畳んでいる（cert import と install に管理者権限が要るため自動昇格する）:
 
@@ -44,9 +46,20 @@ Partner Center の package flight（限定テスターへ Store 経由で配る�
 
 **使い分けの原則**:
 
-- 既定は **A（sideload）**。毎リリース、製品版昇格（§4.3）の前に回す。
+- ⚠⚠ **既定では何も入れない**（2026-12-12〜）。以前は「毎リリース A を回す」だったが、Store 版を置き換えて更新から外す害のほうが大きい。Windows の確かめは、**Store から入れた製品版で行う**のを基本にする。
+- **A を回すのは、Windows のネイティブを触った版だけ。**
 - **A で見られないもの（Store の IAP・Store から入れた版に固有の挙動）は、製品版で確かめる。**flight へは進まない。
-- `Add-AppxPackage` は同一 identity（`9AFBB08E.capsicum`）を置き換えるため、**Store 版を常用している端末では検証後に Store 版へ戻す**（sideload 版をアンインストール → Store から再インストール）ことに注意。
+- `Add-AppxPackage` は同一 identity（`9AFBB08E.capsicum`）を置き換える。**どの端末でも、確かめ終わったら Store 版へ戻す**（下の「戻す手順」）。
+
+**戻す手順（⚠⚠ A を回したら必ず・省かない）**:
+
+1. 念のため `%APPDATA%\net.shrieker\capsicum\` を別の場所へ写す（アカウント・設定・DB はここにあり、外しても消えない作りだが、版が大きく動くときの保険）
+2. `Get-AppxPackage 9AFBB08E.capsicum | Remove-AppxPackage`
+3. Microsoft Store で capsicum を入れ直す
+4. `Get-AppxPackage 9AFBB08E.capsicum | Select-Object Version, SignatureKind` が **`Store`** になったのを確かめる。⚠ `Developer` のままなら戻っていない
+5. 起動して、アカウントと設定が残っているのを見る（プッシュの鍵は起動時に作り直される）
+
+⚠ **戻したかは、Store へ公開した直後のチェック（下の「毎回手順」の 8）でもう一度見る。**
 
 #### MSIX
 
@@ -117,7 +130,7 @@ PFX は 5 年有効。**期限切れ・流出疑い・鍵管理ホスト退役�
 
 タグ駆動ビルドで draft Release に添付された `capsicum.msix` を Partner Center Web UI から手動で submission する。初回審査は 2026-05-20 通過、以降は同じ流れで毎リリース回す。
 
-> 提出の前に §「Windows 内部ベータ提出」で release ビルドを実機検証してから publish すること（sideload。#599 IAP は製品版で確かめる）。
+> ⚠ Windows のネイティブを触った版だけ、提出の前に §「Windows 内部ベータ提出」の A で確かめる（**確かめたら Store 版へ戻す**）。それ以外は Store から入れた製品版で確かめる。#599 IAP も製品版で確かめる。
 
 1. **Partner Center にログイン**: <https://partner.microsoft.com/dashboard> → アプリ「capsicum」(`identity_name=9AFBB08E.capsicum` / `publisher_display_name=小石達也`)
 2. **新規 Submission を開始**
@@ -127,6 +140,7 @@ PFX は 5 年有効。**期限切れ・流出疑い・鍵管理ホスト退役�
 5. **System Requirements (推奨環境)**: 「イマーシブヘッドセット」項目に **明示的にチェックを入れる**罠あり（実体としては不要だが、UI が空欄を許容せず submission に進めない仕様。2026-05-16 にはまった経緯あり、参考: <https://mstdn.b-shock.org/@pooza/116586587890264199>）
 6. **Submit for certification**: Microsoft 公称の認定期間は最大 1-3 日（初回は 3-7 日）だが、**実績では問題がなければ 1 時間程度で通過することが多い**（Android と同様に速い）。数時間経っても Pending のままなら審査で引っかかっている可能性を疑う。通過後に Store listing が自動で publish される
 7. **動作確認**: Store からインストールして SmartScreen 警告なしで起動できることを確認
+8. ⚠⚠ **手で入れた MSIX が残っていないかを見る**（2026-12-12〜・#1416）。手元の Windows のそれぞれで `Get-AppxPackage 9AFBB08E.capsicum | Select-Object Version, SignatureKind` を打ち、`SignatureKind` が **`Store`** であること。`Developer` が残っていたら、§「Windows 内部ベータ提出」の「戻す手順」で戻す。⚠ 残っている機は Store の更新から外れ、次の版の確かめに使えなくなる
 
 msstore CLI 経由の自動 publish は個人開発者アカウントから Entra ID テナント関連付け UI に到達できず引き続き保留のため、毎リリース手動で行う。
 
@@ -134,16 +148,20 @@ msstore CLI 経由の自動 publish は個人開発者アカウントから Entr
 
 現状は §「Microsoft Store 手動 publish の毎回手順」を毎リリース回しているため credential 投入は不要。将来 msstore CLI 自動 publish の再挑戦が成立した時点で、Repository Secrets `MS_STORE_CLIENT_ID` / `MS_STORE_CLIENT_SECRET` / `MS_STORE_TENANT_ID` を投入すると `windows-release.yml` の publish step が自動有効化される構造を残してある（現在 secrets 未投入時 skip 動作）。
 
-#### GitHub Release のリリースノート（Windows セクションテンプレート）
+#### GitHub Release のリリースノート（添付の MSIX の節）
 
-タグごとの GitHub Release description に追記するテンプレート。pooza がドラフト Release を編集する際に貼り付ける。
+GitHub の Release には CI が `capsicum.msix` と `.cer` を添付する（pooza が Store へ提出するときに取り出す口）。公開した Release では誰でも落とせる。
 
-> ⚠️ **自己署名 MSIX 直配はリリースノートに一切書かない**（2026-07-05 方針確定）。この配布方法は今後一切案内しない。CI は従来どおり `.msix` + `.cer` を draft Release に添付し続けるが（pooza が Store 手動 publish 用に `.msix` を取り出す口）、**リリースノート・README・公式サイト・INSTALL.md のいずれでも import 手順を案内しない**。Windows の公式配布は Microsoft Store 単独（#760 をさらに徹底）。
+⚠⚠ **2026-12-12 に立場を変えた（pooza）**: 以前は「リリースノート・README・公式サイトのどこにも書かない（黙認）」だった。今後は**明確に使わないでほしい**立場で、リリースノートにそう書く（v2.18〜）。pooza の気持ちとしては禁止したい —— 投げ銭をしないまでも、**投げ銭の入口すら無いもの**を使ってほしくない。加えて、入れると Store 版と置き換わり、**Store の更新の候補に出なくなる**（開発用の Windows が 2.8.1 に取り残された・#1416）。
+
+- **Linux の節の直後に、次の節を毎回そのまま入れる**（文面は固定）
+- ⚠ **入れ方（`.cer` の import・`Add-AppxPackage`）は書かない。**README と公式サイトにも書かない（書くと、かえって存在を知らせる）
+- Windows の節（Store のリンクだけを並べる節）は作らない（[github-release.md](github-release.md) の「プラットフォーム列挙の節は作らない」）
 
 ````markdown
-## Windows
+## 添付の `capsicum.msix` について
 
-Microsoft Store からインストールできます: [apps.microsoft.com/detail/9np2gr7m2w6p](https://apps.microsoft.com/detail/9np2gr7m2w6p)
+この Release に添付している `capsicum.msix` は、Microsoft Store への提出に使うものです。**使わないでください。**入れると Microsoft Store 版と置き換わり、Store の更新を受けられなくなって、新しい版が出ても古いまま取り残されます。投げ銭の入口もありません。Windows では [Microsoft Store 版](https://apps.microsoft.com/detail/9np2gr7m2w6p)をお使いください。どうしても使う場合は、これらを承知のうえで自己責任でお願いします。
 ````
 
 #### Windows ローカルビルド確認

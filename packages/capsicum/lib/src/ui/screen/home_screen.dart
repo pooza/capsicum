@@ -36,6 +36,7 @@ import '../util/stream_connection_display.dart';
 import '../widget/bottom_safe_area.dart';
 import '../widget/emoji_text.dart';
 import '../widget/filter_scope.dart';
+import '../widget/fitted_label_text.dart';
 import '../widget/home_drawer.dart';
 import '../widget/home_menu.dart';
 import '../widget/livecure_filter_button.dart';
@@ -1440,12 +1441,23 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     // ScrollBehavior を override (#574)。OFF (default) はトラックパッド
     // 2 本指スワイプの既存挙動を維持。
     final mouseDragEnabled = ref.watch(mouseDragScrollProvider);
+    // 横にスクロールする列なので、幅ではなく画面の幅で縮める (#1470)。狭い
+    // 画面ではローカル TL を「このコミュニティ（#タグ）」でなく「#タグ」にする。
+    final compactTabs =
+        MediaQuery.sizeOf(context).width < kCompactTabLabelMaxScreenWidth;
     final tabsScroll = SingleChildScrollView(
       scrollDirection: Axis.horizontal,
       child: Row(
         children: [
           ...visible.map((tab) {
-            final label = tabLabel(ref, tab, isMastodon, adapter, allLists);
+            final label = tabLabel(
+              ref,
+              tab,
+              isMastodon,
+              adapter,
+              allLists,
+              compact: compactTabs,
+            );
             // MessagesTab はフィードを持たず /chat に push する遷移トリガー
             // (#439)。タップでも selectedTabProvider を切り替えない (= 戻った
             // ときに元のタブが活きている)。
