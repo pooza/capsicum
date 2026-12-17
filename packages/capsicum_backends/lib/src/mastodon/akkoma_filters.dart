@@ -52,15 +52,19 @@ const akkomaMuteWordTitle = '単語フィルタ';
 /// 形が違えば空を返す（黙って何もしない）。
 ///
 /// - `muteWords`: 文字列の配列（空白だけの語は捨てる）
-/// - `hideFilteredStatuses`: true なら当たった投稿を落とす。既定（false）は
-///   akkoma-fe と同じく畳んで、開けるようにする
+/// - `hideFilteredStatuses` / `hideWordFilteredPosts`: どちらかが true なら
+///   当たった投稿を落とす（akkoma-fe の `status.js` の `hideStatus` と同じ・
+///   v2.18 のリリース前レビュー）。既定（false）は akkoma-fe と同じく畳んで、
+///   開けるようにする
 List<AkkomaV1Filter> parseAkkomaMuteWords(Object? json) {
   if (json is! Map<String, dynamic>) return const [];
   final settings = json['settings'];
   if (settings is! Map<String, dynamic>) return const [];
   final words = settings['muteWords'];
   if (words is! List) return const [];
-  final hide = settings['hideFilteredStatuses'] == true;
+  final hide =
+      settings['hideFilteredStatuses'] == true ||
+      settings['hideWordFilteredPosts'] == true;
   return [
     for (final word in words)
       if (word is String && word.trim().isNotEmpty)
@@ -75,7 +79,8 @@ List<AkkomaV1Filter> parseAkkomaMuteWords(Object? json) {
 
 /// 単語フィルタの語を探す正規表現 (#1462)。akkoma-fe と同じく、部分一致・
 /// 大文字小文字を区別しない。`/…/` の形は正規表現として読む。⚠ 正規表現として
-/// 読めなければ null（当てない）。
+/// 読めなければ、akkoma-fe（`config.js` の `parseMuteWords`）と同じく文字列として
+/// 当てる（v2.18 のリリース前レビュー）。
 ///
 /// ⚠ 投稿を変換するたびに呼ばれるので、語ごとに覚えておく。
 RegExp? akkomaMuteWordPattern(String word) =>
@@ -92,7 +97,7 @@ RegExp? _compileMuteWord(String word) {
         unicode: true,
       );
     } on FormatException {
-      return null;
+      // 文字列として当てる（下へ落ちる）。
     }
   }
   return RegExp(RegExp.escape(word), caseSensitive: false, unicode: true);

@@ -378,13 +378,27 @@ void main() {
       expect(match('<p>第話</p>', words([r'/第\d+話/'])), isEmpty);
     });
 
-    test('⚠ 読めない正規表現は当てない（落ちない）', () {
-      expect(match('<p>(</p>', words(['/(/'])), isEmpty);
+    test('⚠ 読めない正規表現は、akkoma-fe と同じく文字列として当てる（落ちない）', () {
+      expect(match('<p>a/(/b</p>', words(['/(/'])), hasLength(1));
+      expect(match('<p>(</p>', words(['/(/'])), isEmpty, reason: '対照群');
     });
 
     test('hideFilteredStatuses なら落とす', () {
       expect(
         match('<p>ネタバレ</p>', words(['ネタ'], hide: true)).single.action,
+        FilterAction.hide,
+      );
+    });
+
+    test('⚠ hideWordFilteredPosts だけでも落とす（akkoma-fe の hideStatus）', () {
+      final filters = parseAkkomaMuteWords({
+        'settings': {
+          'muteWords': ['ネタ'],
+          'hideWordFilteredPosts': true,
+        },
+      });
+      expect(
+        match('<p>ネタバレ</p>', filters).single.action,
         FilterAction.hide,
       );
     });
@@ -437,6 +451,7 @@ void main() {
         );
         expect(adapter.akkomaMuteWordCount, 1);
         expect(adapter.appliesClientFilters, isTrue);
+        expect(adapter.appliesMuteWords, isTrue);
       });
 
       test('default が無く、プロファイルが 1 つだけならそれを読む', () async {
@@ -458,8 +473,16 @@ void main() {
           '/api/v1/akkoma/frontend_settings/pleroma-fe/phone': profile(['ネタ']),
         });
         expect(adapter.akkomaMuteWordCount, 0);
+        // ⚠ どれか分からない ＝ 読めていない（「当てています」と出さない）。
+        expect(adapter.appliesMuteWords, isFalse);
         final post = await adapter.getPostById('1');
         expect(post.filterVerdictFor(FilterContext.home), isNull);
+      });
+
+      test('⚠⚠ 単語フィルタを読めなければ「当てている」と言わない', () async {
+        // frontend_settings の口が無い（default も一覧も 404）。
+        final adapter = await adapterWith('akkoma-mute4.example', {});
+        expect(adapter.appliesMuteWords, isFalse);
       });
 
       test('本家 Mastodon では読まない（当てていない扱い）', () async {
