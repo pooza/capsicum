@@ -114,7 +114,15 @@ void main() {
     await tester.pump();
     expect(adapter.pending, hasLength(2));
     expect(find.textContaining('を準備しています'), findsOneWidget);
-    for (final c in adapter.pending) {
+
+    // ⚠ 1 本目が後から返っても、2 本目のガードは外れない（Codex P2）。
+    adapter.pending.first.complete(AnnualReportState.ineligible);
+    await tester.pump();
+    unawaited(openAnnualReport(ctx, account));
+    await tester.pump();
+    expect(adapter.pending, hasLength(2), reason: '3 本目は始めない');
+
+    for (final c in adapter.pending.where((c) => !c.isCompleted)) {
       c.complete(AnnualReportState.ineligible);
     }
     await tester.pumpAndSettle();

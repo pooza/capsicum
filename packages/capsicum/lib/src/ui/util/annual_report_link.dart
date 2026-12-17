@@ -94,7 +94,16 @@ Future<void> openAnnualReport(BuildContext context, Account account) async {
   // 起きない（2 回目のレビュー）。
   final key = account.key.toStorageKey();
   if (!_openingAnnualReports.add(key)) return;
-  void release() => _openingAnnualReports.remove(key);
+  // ⚠ 外すのはこの呼び出しにつき 1 回だけ（Codex P2）。閉じた時点で外したあと、
+  // 後始末の finally がもう一度外すと、その間に始まった次の呼び出しのガードまで
+  // 消してしまう。
+  var released = false;
+  void release() {
+    if (released) return;
+    released = true;
+    _openingAnnualReports.remove(key);
+  }
+
   try {
     await _openAnnualReport(context, account, support, onDialogClosed: release);
   } finally {
