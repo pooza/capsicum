@@ -139,6 +139,17 @@ daisskey（ダイスキー本番のフォーク本体）への**本番適用**�
 
 ## トリアージ履歴
 
+### baseline: `4abf11ca2e`（**2026.12.0**、2026-12-18 記録）
+
+上流タグ `2026.11.1..2026.12.0` で差分した。`daisskey` は 12-14 に 2026.12.0 を取り込み済み（`4abf11ca2e`）。ダイスキー本番は **2026.12.0+0**、きゅあすきーは **2026.9.1**（いずれも `/api/meta` で実測）。
+
+- ① `autogen/`・② `models/json-schema/`・新規 / 削除 endpoint・endpoint の `required` / `limit` / `requireCredential` / `kind` はいずれも 0 件
+- **passive（ストリーミング・misskey-dev/misskey#18215）**: フォロワー限定のノートの更新を、フォロワーでなくてもメンション先・返信先には配信する。受け取る形は変わらない
+- **none（ストリーミング・#18235）**: Redis から受けたイベントを、購読している接続にだけ配る内部の効率化
+- **③ `@syuilo/aiscript` は 1.2.1 で据え置き**
+- **none（フォーク・pooza/misskey#462）**: `defaultTag.append` を機能ごと外した。本番は元から `append: false` で、タグはモロヘイヤが付けている
+- 🟡 **actionable（フォーク・pooza/misskey#467・11-19 に入っていたが 11-26 の回で見ていなかった）**: サーバーが指定した自動フォローのアカウントは、フォロー解除が `CANNOT_UNFOLLOW_AUTO_FOLLOW_USER`、ブロックが `CANNOT_BLOCK_AUTO_FOLLOW_USER`（いずれも 403）で拒まれる。capsicum は Misskey の知らないコードを文字列にしないので、理由の無い「失敗しました」になる → [#1474](https://github.com/pooza/capsicum/issues/1474)（v2.19）。⚠ **前倒し（上流のタグ同士）の回でも、フォーク独自のコミット（`git log --no-merges <上流タグ>..daisskey`）は別に見る**
+
 ### 前倒し: 上流タグ `2026.11.0..2026.11.1`（2026-11-26 記録）
 
 ⚠ **fork（`daisskey`）が 2026.11.1 を取り込む前の前倒し**で、上流のタグどうしで差分した（49 commits・重大な脆弱性の修正を含む）。`daisskey` は `d8dfeedd12`（2026.11.0+0）。ダイスキー本番・ステージングとも **2026.11.0+0**、きゅあすきーは **2026.9.1**（いずれも `/api/meta` で実測）。
