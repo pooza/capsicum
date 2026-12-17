@@ -397,10 +397,7 @@ void main() {
           'hideWordFilteredPosts': true,
         },
       });
-      expect(
-        match('<p>ネタバレ</p>', filters).single.action,
-        FilterAction.hide,
-      );
+      expect(match('<p>ネタバレ</p>', filters).single.action, FilterAction.hide);
     });
 
     test('いくつ当たっても 1 件にまとめる', () {

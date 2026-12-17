@@ -100,10 +100,7 @@ class _FilterListScreenState extends ConsumerState<FilterListScreen> {
               '起動し直すと読み直します。';
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
-      child: Text(
-        text,
-        style: Theme.of(context).textTheme.bodySmall,
-      ),
+      child: Text(text, style: Theme.of(context).textTheme.bodySmall),
     );
   }
 

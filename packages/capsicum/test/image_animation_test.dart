@@ -204,9 +204,7 @@ void main() {
         upower.controller.add(BatteryState.discharging);
         await pumpEventQueue();
       }, (e, _) => errors.add(e));
-      expect(errors.whereType<StateError>().map((e) => e.message), [
-        'mine',
-      ]);
+      expect(errors.whereType<StateError>().map((e) => e.message), ['mine']);
     });
 
     test('常に動かすにすると、バッテリでも動かす', () async {
