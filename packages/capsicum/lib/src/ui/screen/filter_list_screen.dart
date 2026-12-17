@@ -89,12 +89,19 @@ class _FilterListScreenState extends ConsumerState<FilterListScreen> {
         adapter.filterShape != FilterShape.akkomaV1) {
       return null;
     }
+    // ⚠⚠ 読めたときだけ「当てています」と書く（v2.18 のリリース前レビュー・
+    // #1461 の退行）。
+    final text = adapter.appliesMuteWords
+        ? 'Web の設定の「単語フィルタ」も読み込んで、表示に当てています'
+              '（この一覧には出ません）。Web で変えた単語フィルタは、Web の設定が'
+              'サーバーに同期されてから、capsicum を起動し直すと反映されます。'
+        : 'Web の設定の「単語フィルタ」は読み込めていないため、表示には'
+              '当てていません。Web の設定がサーバーに同期されてから、capsicum を'
+              '起動し直すと読み直します。';
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
       child: Text(
-        'Web の設定の「単語フィルタ」も読み込んで、表示に当てています'
-        '（この一覧には出ません）。Web で変えた単語フィルタは、Web の設定が'
-        'サーバーに同期されてから、capsicum を起動し直すと反映されます。',
+        text,
         style: Theme.of(context).textTheme.bodySmall,
       ),
     );

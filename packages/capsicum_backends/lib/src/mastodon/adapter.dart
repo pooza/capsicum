@@ -392,6 +392,14 @@ class MastodonAdapter extends DecentralizedBackendAdapter
   bool get appliesClientFilters =>
       _isAkkoma && (_clientFiltersLoaded || _muteWordsLoaded);
 
+  /// akkoma-fe の「単語フィルタ」を読めて、表示に当てているか（v2.18 の
+  /// リリース前レビュー）。
+  ///
+  /// ⚠⚠ フィルターの画面の「単語フィルタも当てています」はこれで出す。#1445 で
+  /// 案内を移したときに「Akkoma か」だけの判定へ戻り、読めていなくても
+  /// 「当てています」と出ていた（#1461 で直したものの退行）。
+  bool get appliesMuteWords => _isAkkoma && _muteWordsLoaded;
+
   /// v1 のフィルター（`/api/v1/filters`・#1444）。
   List<AkkomaV1Filter> _v1Filters = const [];
 
@@ -419,7 +427,13 @@ class MastodonAdapter extends DecentralizedBackendAdapter
     }
     try {
       final names = await client.listAkkomaFrontendSettingsProfiles();
-      if (names.length != 1) return const [];
+      if (names.length != 1) {
+        // ⚠ どのプロファイルか分からない ＝ 読めていない扱い（「当てています」と
+        // 出さない・v2.18 のリリース前レビュー）。前の語も当てない。
+        _muteWords = const [];
+        _muteWordsLoaded = false;
+        return null;
+      }
       return parseAkkomaMuteWords(
         await client.getAkkomaFrontendSettingsProfile(names.single),
       );
