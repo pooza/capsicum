@@ -33,6 +33,7 @@ import '../util/scroll_thresholds.dart';
 import '../util/stream_connection_display.dart';
 import 'emoji_text.dart';
 import 'filter_scope.dart';
+import 'fitted_label_text.dart';
 import 'notification_filter_button.dart';
 import 'post_tile.dart';
 import 'remote_user_list_hint.dart';
@@ -274,6 +275,8 @@ class _DeckColumnHeader extends ConsumerWidget {
     final adapter = ref.watch(currentAdapterProvider);
     // ⚠ 種別のラベルはシートと同じものを使う（#1420）。
     final label = columnTabLabelInScope(ref, column.tab);
+    // 見出しに収まらないときの短い呼び名（#1470・ローカル TL の「#タグ」）。
+    final compactLabel = columnTabLabelInScope(ref, column.tab, compact: true);
     final account = column.account;
     final acct = account.handle;
     // カラムのスコープの中なので、別アカウントのカラムでもここはそのカラムの
@@ -341,11 +344,10 @@ class _DeckColumnHeader extends ConsumerWidget {
                         const SizedBox(width: 8),
                       ],
                       Flexible(
-                        child: Text(
-                          label,
+                        child: FittedLabelText(
+                          full: label,
+                          compact: compactLabel,
                           style: titleStyle,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
                         ),
                       ),
                       if (!spansAccounts) Text(' · ', style: subStyle),

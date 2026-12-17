@@ -344,9 +344,54 @@ void retryCustomEmojisIfFailed(WidgetRef ref) {
   }
 }
 
-/// Local timeline display name: use default hashtag if available.
-final localTimelineNameProvider = Provider<String>((ref) {
+/// ローカル TL の呼び名。[full] は広い場所、[compact] は見出しに収まらないとき。
+class LocalTimelineName {
+  const LocalTimelineName(this.full, this.compact);
+
+  final String full;
+  final String compact;
+
+  @override
+  bool operator ==(Object other) =>
+      other is LocalTimelineName &&
+      other.full == full &&
+      other.compact == compact;
+
+  @override
+  int get hashCode => Object.hash(full, compact);
+}
+
+/// ローカル TL の呼び名を、モロヘイヤの申告から決める (#1470)。
+///
+/// - デフォルトハッシュタグが無い → 「ローカル」
+/// - Mastodon（モロヘイヤの `controller` が `mastodon`）でデフォルトハッシュ
+///   タグがある → 「このコミュニティ（#タグ）」。狭いときは「#タグ」
+/// - それ以外（Misskey など）でデフォルトハッシュタグがある → 「#タグ」
+///
+/// ⚠⚠ **判定はモロヘイヤだけで行う。プリセットサーバーの一覧は見ない**
+/// （2026-12-17 pooza）。「このコミュニティ」はフォーク（pooza/mastodon）が
+/// `column.this_server` に当てている語で、上流の「このサーバー」に従わない
+/// 例外。ローカル TL の中身がデフォルトハッシュタグの列であるサーバーにしか
+/// 合わないので、デフォルトハッシュタグの無いサーバーでは出さない。
+LocalTimelineName localTimelineNameFor({
+  String? defaultHashtag,
+  String? controllerType,
+}) {
+  if (defaultHashtag == null || defaultHashtag.isEmpty) {
+    return const LocalTimelineName('ローカル', 'ローカル');
+  }
+  final tag = '#$defaultHashtag';
+  if (controllerType == 'mastodon') {
+    return LocalTimelineName('このコミュニティ（$tag）', tag);
+  }
+  return LocalTimelineName(tag, tag);
+}
+
+/// ローカル TL の呼び名（[localTimelineNameFor]）。
+final localTimelineNameProvider = Provider<LocalTimelineName>((ref) {
   final mulukhiya = ref.watch(currentMulukhiyaProvider);
-  final tag = mulukhiya?.defaultHashtag;
-  return tag != null ? '#$tag' : 'ローカル';
+  return localTimelineNameFor(
+    defaultHashtag: mulukhiya?.defaultHashtag,
+    controllerType: mulukhiya?.controllerType,
+  );
 }, dependencies: [currentMulukhiyaProvider]);

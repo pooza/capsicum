@@ -26,15 +26,19 @@ const _mastodonOverrides = {TimelineType.federated: '連合'};
 /// [type] の表示名。
 ///
 /// - ローカルはサーバーごとの呼び名（[localTimelineNameProvider]・デフォルト
-///   ハッシュタグのサーバーでは置き換わる）
+///   ハッシュタグのサーバーでは置き換わる）。[compact] なら短いほう (#1470)
 /// - ダイレクトは公開範囲の表記（[postScopeLabel]）。[adapter] はその呼び分けに使う
 String timelineTypeLabel(
   WidgetRef ref,
   TimelineType type, {
   required bool isMastodon,
   DecentralizedBackendAdapter? adapter,
+  bool compact = false,
 }) {
-  if (type == TimelineType.local) return ref.watch(localTimelineNameProvider);
+  if (type == TimelineType.local) {
+    final name = ref.watch(localTimelineNameProvider);
+    return compact ? name.compact : name.full;
+  }
   if (type == TimelineType.directMessages) {
     return postScopeLabel(PostScope.direct, adapter);
   }
