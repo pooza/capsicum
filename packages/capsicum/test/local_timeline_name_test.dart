@@ -6,30 +6,17 @@ import 'package:flutter_test/flutter_test.dart';
 /// #1470: ローカル TL の呼び名はモロヘイヤの申告だけで決める。
 void main() {
   group('localTimelineNameFor', () {
-    test('Mastodon でデフォルトハッシュタグがあれば「このコミュニティ（#タグ）」', () {
+    test('デフォルトハッシュタグがあれば「このコミュニティ（#タグ）」', () {
       expect(
-        localTimelineNameFor(
-          defaultHashtag: 'delmulin',
-          controllerType: 'mastodon',
-        ),
+        localTimelineNameFor(defaultHashtag: 'delmulin'),
         const LocalTimelineName('このコミュニティ（#delmulin）', '#delmulin'),
       );
     });
 
-    test('Misskey ではデフォルトハッシュタグがあってもタグ名だけ', () {
-      expect(
-        localTimelineNameFor(
-          defaultHashtag: 'delmulin',
-          controllerType: 'misskey',
-        ),
-        const LocalTimelineName('#delmulin', '#delmulin'),
-      );
-    });
-
-    test('⚠ デフォルトハッシュタグが無ければ Mastodon でも「ローカル」', () {
+    test('⚠ デフォルトハッシュタグが無ければ「ローカル」', () {
       for (final tag in [null, '']) {
         expect(
-          localTimelineNameFor(defaultHashtag: tag, controllerType: 'mastodon'),
+          localTimelineNameFor(defaultHashtag: tag),
           const LocalTimelineName('ローカル', 'ローカル'),
           reason: '$tag',
         );

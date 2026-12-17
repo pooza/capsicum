@@ -364,34 +364,24 @@ class LocalTimelineName {
 /// ローカル TL の呼び名を、モロヘイヤの申告から決める (#1470)。
 ///
 /// - デフォルトハッシュタグが無い → 「ローカル」
-/// - Mastodon（モロヘイヤの `controller` が `mastodon`）でデフォルトハッシュ
-///   タグがある → 「このコミュニティ（#タグ）」。狭いときは「#タグ」
-/// - それ以外（Misskey など）でデフォルトハッシュタグがある → 「#タグ」
+/// - デフォルトハッシュタグがある → 「このコミュニティ（#タグ）」。狭いときは
+///   「#タグ」。Mastodon / Misskey を分けない（2026-12-17 pooza）
 ///
 /// ⚠⚠ **判定はモロヘイヤだけで行う。プリセットサーバーの一覧は見ない**
 /// （2026-12-17 pooza）。「このコミュニティ」はフォーク（pooza/mastodon）が
 /// `column.this_server` に当てている語で、上流の「このサーバー」に従わない
 /// 例外。ローカル TL の中身がデフォルトハッシュタグの列であるサーバーにしか
 /// 合わないので、デフォルトハッシュタグの無いサーバーでは出さない。
-LocalTimelineName localTimelineNameFor({
-  String? defaultHashtag,
-  String? controllerType,
-}) {
+LocalTimelineName localTimelineNameFor({String? defaultHashtag}) {
   if (defaultHashtag == null || defaultHashtag.isEmpty) {
     return const LocalTimelineName('ローカル', 'ローカル');
   }
   final tag = '#$defaultHashtag';
-  if (controllerType == 'mastodon') {
-    return LocalTimelineName('このコミュニティ（$tag）', tag);
-  }
-  return LocalTimelineName(tag, tag);
+  return LocalTimelineName('このコミュニティ（$tag）', tag);
 }
 
 /// ローカル TL の呼び名（[localTimelineNameFor]）。
 final localTimelineNameProvider = Provider<LocalTimelineName>((ref) {
   final mulukhiya = ref.watch(currentMulukhiyaProvider);
-  return localTimelineNameFor(
-    defaultHashtag: mulukhiya?.defaultHashtag,
-    controllerType: mulukhiya?.controllerType,
-  );
+  return localTimelineNameFor(defaultHashtag: mulukhiya?.defaultHashtag);
 }, dependencies: [currentMulukhiyaProvider]);
