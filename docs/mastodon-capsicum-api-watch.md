@@ -227,6 +227,19 @@ minor 内の patch 更新（自前 3 鯖は pooza が本番へリリース日に
 
 実測（2026-12-15）: 美食丼 / デルムリン丼 / キュアスタ！の `/api/v2/instance` はいずれも `5.0.2`。`/api/v1/streaming/health`・ローカルの公開 TL・`/api/v1/instance/translation_languages` は 200、美食丼のモロヘイヤ（5.51.0）の `/mulukhiya/api/about` も応答する。
 
+### v5.0.2 → v5.0.3（セキュリティリリース・2026-12-18 トリアージ・本番は未適用）
+
+**client 影響なし（capsicum コード変更ゼロ）**。上流タグで `app/serializers/rest/`・`app/controllers/api/`・`config/routes/api.rb`・`streaming/` の diff は空。フォークは 12-18 に `merge/5.0/bshockdon` で v5.0.3 を取り込み済み（`v5.0.3-bshockdon` のタグはまだ）。独自の変更は 1 件（`ce78c2d236`・テーマカラーの CSS を上流 #42419 に追従）だけで、API に触れない。上流は同じ日に 4.7.10 / 4.6.16 / 4.5.26 / 4.4.33 も出している。
+
+- **none（セキュリティ・サーバー側）**: FEP-8b32 の EdDSA 証明の迂回（GHSA-g9cx-w6x4-9hmq・連合の取得経路）、LDAP / PAM 認証で WebAuthn の 2FA を迂回（GHSA-32f6-v6fv-7vfh・Devise の戦略）、メールのブロックでドメインを正規化していなかった（GHSA-w3cq-4mh9-vh4c）。capsicum のログインは OAuth なので、どれも経路に乗らない
+- **passive（#42393）**: 5.0.2 で入ったハッシュタグの長さの上限（512 文字）を、**作るときだけ**に絞った。既にあるタグの変更が弾かれなくなっただけで、capsicum の経路は変わらない
+- **none（#42374）**: Web の `/directory` を `web_app` の一覧から外し、`directory#show` へ（無効のサーバーで 404 を返すため）。capsicum は Web の `/directory` を開かない。API の `/api/v1/directory` は変わっていない
+- **none（#42420）**: Web のカスタムフィードのアイコンを RSS 風から Stack に替えた（RSS との混同を避けるため）。capsicum は元から `Icons.list` で、RSS のアイコンを使っていない
+- **none（Web 専用）**: リンクカードの画像・CW のぼかし・投稿日時のツールチップ・メディアモーダルのボタンなど
+- **#1435（用語）**: v5.0.3 の `ja.json` は 5.0.2 から差分なし。4 キーの訳は 5.0.1 のまま、`compose.privacy.unlisted` / `compose.privacy.followers` / `privacy.message.short` は未訳のまま
+
+実測（2026-12-18）: 美食丼 / デルムリン丼 / キュアスタ！の `/api/v2/instance` はいずれも `5.0.2`（本番への適用はこれから）。
+
 ## 関連
 
 - [#721](https://github.com/pooza/capsicum/issues/721) Mastodon 4.6 互換性確認（受動・closed）
