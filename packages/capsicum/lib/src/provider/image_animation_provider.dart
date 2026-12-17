@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:battery_plus/battery_plus.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:sentry_flutter/sentry_flutter.dart';
 
 import 'preferences_provider.dart';
 
@@ -86,18 +87,37 @@ class PowerStateNotifier extends Notifier<PowerState>
   @override
   PowerState build() {
     final source = ref.watch(powerStateSourceProvider);
-    try {
-      _sub = source.stateChanges.listen(
-        (s) {
-          _battery = s;
-          unawaited(_refresh(source));
-        },
-        // UPower が無い・プラットフォームの実装が無いなど。分からないまま。
-        onError: (Object _) {},
-      );
-    } catch (_) {
-      // 同上（購読そのものが投げる実装がある）。
-    }
+    // ⚠⚠ **購読は自前のエラーゾーンの中で始める** (#1469)。battery_plus の
+    // Linux 実装は購読の開始時（`onListen`）に UPowerClient を作り、upower は
+    // 「機器が足された」シグナルごとに内部で非同期の処理を走らせる。HID 機器の
+    // 電池（ワイヤレスのマウスなど）がプロパティの口を持たないと、そこで投げた
+    // 例外は**購読のストリームに流れず**、クライアントを作ったゾーンの未処理
+    // エラーとして `PlatformDispatcher.onError` に届いていた（CAPSICUM-7P）。
+    // ゾーンで握れば、ここで始めた非同期の処理の失敗はすべてこちらに来る。
+    // 握っても状態は変えない（判定は表示用デバイスで続く）。購読そのものが
+    // 同期で投げる実装も、ここで握られる。
+    runZonedGuarded(
+      () {
+        _sub = source.stateChanges.listen(
+          (s) {
+            _battery = s;
+            unawaited(_refresh(source));
+          },
+          // UPower が無い・プラットフォームの実装が無いなど。分からないまま。
+          onError: (Object _) {},
+        );
+      },
+      (error, _) {
+        // 第三者の機器の都合なので、イベントにはしない（#1469）。
+        Sentry.addBreadcrumb(
+          Breadcrumb(
+            category: 'power.state',
+            level: SentryLevel.warning,
+            message: error.runtimeType.toString(),
+          ),
+        );
+      },
+    );
     WidgetsBinding.instance.addObserver(this);
     ref.onDispose(() {
       _sub?.cancel();

@@ -26,6 +26,30 @@ class _FakeSource implements PowerStateSource {
   }
 }
 
+/// battery_plus の Linux 実装 + upower と同じ形の偽物 (#1469)。
+///
+/// 購読の開始時（`onListen`）に「機器が足された」シグナルの購読を始め、
+/// 足された機器の読み込みが非同期で投げる（HID 機器の電池にプロパティの口が
+/// 無い）。その例外は購読のストリームに流れず、購読を始めたゾーンの未処理
+/// エラーになる。
+class _UPowerLikeSource implements PowerStateSource {
+  final devices = StreamController<String>.broadcast();
+  late final controller = StreamController<BatteryState>.broadcast(
+    onListen: () {
+      devices.stream.listen((path) async {
+        await Future<void>.delayed(Duration.zero);
+        throw StateError('$path に org.freedesktop.DBus.Properties が無い');
+      });
+    },
+  );
+
+  @override
+  Stream<BatteryState> get stateChanges => controller.stream;
+
+  @override
+  Future<bool> get isSaving async => false;
+}
+
 /// `isSaving` の答えを、テストが好きな順で返す偽物 (#1461)。
 class _SlowSource implements PowerStateSource {
   final controller = StreamController<BatteryState>.broadcast();
@@ -148,6 +172,22 @@ void main() {
       slow.pending[0].complete(true);
       await pumpEventQueue();
       expect(c.read(powerStateProvider).saving, isFalse);
+    });
+
+    test('#1469 ⚠⚠ upower の内部で投げた例外を握り、判定は続ける', () async {
+      // ⚠ 握れていないと、この例外はテストのゾーンの未処理エラーになって
+      // テストが落ちる（修正前の形）。
+      final upower = _UPowerLikeSource();
+      final c = ProviderContainer(
+        overrides: [powerStateSourceProvider.overrideWithValue(upower)],
+      );
+      addTearDown(c.dispose);
+      c.listen(powerStateProvider, (_, _) {});
+      upower.devices.add('/org/freedesktop/UPower/devices/battery_hid');
+      await pumpEventQueue();
+      upower.controller.add(BatteryState.discharging);
+      await pumpEventQueue();
+      expect(c.read(powerStateProvider).onBattery, isTrue);
     });
 
     test('常に動かすにすると、バッテリでも動かす', () async {
