@@ -89,12 +89,16 @@ Future<void> openAnnualReport(BuildContext context, Account account) async {
   final support = adapter as AnnualReportSupport;
   // ⚠ 待っている間にもう一度押されたら無視する（v2.18 のリリース前レビュー）。
   // デスクトップのメニューバーはモーダルの最中でも押せる。
+  // ⚠ ダイアログが閉じた時点（キャンセル・戻る）でも外す。後始末（通信の
+  // 応答・待ち時間）が終わるまで外さないと、キャンセル直後に押し直しても何も
+  // 起きない（2 回目のレビュー）。
   final key = account.key.toStorageKey();
   if (!_openingAnnualReports.add(key)) return;
+  void release() => _openingAnnualReports.remove(key);
   try {
-    await _openAnnualReport(context, account, support);
+    await _openAnnualReport(context, account, support, onDialogClosed: release);
   } finally {
-    _openingAnnualReports.remove(key);
+    release();
   }
 }
 
@@ -104,8 +108,9 @@ final _openingAnnualReports = <String>{};
 Future<void> _openAnnualReport(
   BuildContext context,
   Account account,
-  AnnualReportSupport support,
-) async {
+  AnnualReportSupport support, {
+  required void Function() onDialogClosed,
+}) async {
   final year = annualReportYear();
   // ⚠ ref ではなくコンテナを先に捕まえる。通知のタイルから呼ぶと、待つ間に
   // タイルが破棄されうる（破棄後の ref は使えない）。
@@ -117,53 +122,51 @@ Future<void> _openAnnualReport(
   var dialogOpen = true;
   // ⚠ 閉じるときは自分のダイアログの route を外す。一番上を pop すると、待つ
   // 間に上へ積まれた別の画面を閉じてしまう（v2.18 のリリース前レビュー）。
-  Route<dynamic>? dialogRoute;
-  unawaited(
-    showDialog<void>(
-      context: context,
-      barrierDismissible: false,
-      useRootNavigator: true,
-      builder: (ctx) => AlertDialog(
-        content: Row(
-          children: [
-            const SizedBox(
-              width: 24,
-              height: 24,
-              child: CircularProgressIndicator(strokeWidth: 3),
-            ),
-            const SizedBox(width: 16),
-            Expanded(
-              child: Builder(
-                builder: (inner) {
-                  dialogRoute ??= ModalRoute.of(inner);
-                  return Text('Wrapstodon $year を準備しています…');
-                },
-              ),
-            ),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () {
-              cancelled = true;
-              Navigator.of(ctx).pop();
-            },
-            child: const Text('キャンセル'),
+  // ⚠⚠ route は自分で作って積む（showDialog に任せない）。中身の build で
+  // 捕まえる形だと、最初のフレームより前に失敗が返ったとき route が手元に無く、
+  // ダイアログが閉じずに残る（2 回目のレビュー）。
+  final dialogRoute = DialogRoute<void>(
+    context: context,
+    barrierDismissible: false,
+    barrierColor: Theme.of(context).dialogTheme.barrierColor ?? Colors.black54,
+    barrierLabel: MaterialLocalizations.of(context).modalBarrierDismissLabel,
+    themes: InheritedTheme.capture(from: context, to: navigator.context),
+    builder: (ctx) => AlertDialog(
+      content: Row(
+        children: [
+          const SizedBox(
+            width: 24,
+            height: 24,
+            child: CircularProgressIndicator(strokeWidth: 3),
           ),
+          const SizedBox(width: 16),
+          Expanded(child: Text('Wrapstodon $year を準備しています…')),
         ],
       ),
-    ).whenComplete(() {
+      actions: [
+        TextButton(
+          onPressed: () {
+            cancelled = true;
+            Navigator.of(ctx).pop();
+          },
+          child: const Text('キャンセル'),
+        ),
+      ],
+    ),
+  );
+  unawaited(
+    navigator.push(dialogRoute).whenComplete(() {
       // 戻るボタンで閉じられたときも、待つのをやめる。
       cancelled = true;
       dialogOpen = false;
+      onDialogClosed();
     }),
   );
 
   void closeDialog() {
     if (!dialogOpen) return;
     dialogOpen = false;
-    final route = dialogRoute;
-    if (route != null && route.isActive) navigator.removeRoute(route);
+    if (dialogRoute.isActive) navigator.removeRoute(dialogRoute);
   }
 
   Uri? url;

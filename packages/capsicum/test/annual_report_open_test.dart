@@ -90,6 +90,36 @@ void main() {
     expect(find.textContaining('を準備しています'), findsNothing);
   });
 
+  testWidgets('⚠⚠ 最初のフレームより前に失敗しても、ダイアログを残さない', (tester) async {
+    final ctx = await pumpHost(tester);
+    final done = openAnnualReport(ctx, account);
+    // pump せずに失敗させる（圏外で接続エラーがすぐ返る形）。
+    adapter.pending.single.complete(AnnualReportState.ineligible);
+    await tester.runAsync(() => done);
+    await tester.pumpAndSettle();
+    expect(find.textContaining('を準備しています'), findsNothing);
+    expect(find.text('今は Wrapstodon を見られません'), findsOneWidget);
+  });
+
+  testWidgets('⚠ キャンセルした直後に押し直せる（後始末を待たない）', (tester) async {
+    final ctx = await pumpHost(tester);
+    unawaited(openAnnualReport(ctx, account));
+    // ⚠ スピナーが回り続けるので pumpAndSettle は使えない。
+    await tester.pump(const Duration(milliseconds: 500));
+    await tester.tap(find.text('キャンセル'));
+    await tester.pump(const Duration(milliseconds: 500));
+    // 1 本目の問い合わせはまだ返っていない。
+    expect(adapter.pending.single.isCompleted, isFalse);
+    unawaited(openAnnualReport(ctx, account));
+    await tester.pump();
+    expect(adapter.pending, hasLength(2));
+    expect(find.textContaining('を準備しています'), findsOneWidget);
+    for (final c in adapter.pending) {
+      c.complete(AnnualReportState.ineligible);
+    }
+    await tester.pumpAndSettle();
+  });
+
   testWidgets('⚠ 待っている間にもう一度押しても、2 つ目は始めない', (tester) async {
     final ctx = await pumpHost(tester);
     unawaited(openAnnualReport(ctx, account));
