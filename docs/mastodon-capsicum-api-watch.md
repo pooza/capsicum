@@ -227,7 +227,7 @@ minor 内の patch 更新（自前 3 鯖は pooza が本番へリリース日に
 
 実測（2026-12-15）: 美食丼 / デルムリン丼 / キュアスタ！の `/api/v2/instance` はいずれも `5.0.2`。`/api/v1/streaming/health`・ローカルの公開 TL・`/api/v1/instance/translation_languages` は 200、美食丼のモロヘイヤ（5.51.0）の `/mulukhiya/api/about` も応答する。
 
-### v5.0.2 → v5.0.3（セキュリティリリース・2026-12-18 トリアージ・本番は未適用）
+### v5.0.2 → v5.0.3（セキュリティリリース・本番 3 台適用済み・2026-12-18 トリアージ）
 
 **client 影響なし（capsicum コード変更ゼロ）**。上流タグで `app/serializers/rest/`・`app/controllers/api/`・`config/routes/api.rb`・`streaming/` の diff は空。フォークは 12-18 に `merge/5.0/bshockdon` で v5.0.3 を取り込み済み（`v5.0.3-bshockdon` のタグはまだ）。独自の変更は 1 件（`ce78c2d236`・テーマカラーの CSS を上流 #42419 に追従）だけで、API に触れない。上流は同じ日に 4.7.10 / 4.6.16 / 4.5.26 / 4.4.33 も出している。
 
@@ -238,7 +238,16 @@ minor 内の patch 更新（自前 3 鯖は pooza が本番へリリース日に
 - **none（Web 専用）**: リンクカードの画像・CW のぼかし・投稿日時のツールチップ・メディアモーダルのボタンなど
 - **#1435（用語）**: v5.0.3 の `ja.json` は 5.0.2 から差分なし。4 キーの訳は 5.0.1 のまま、`compose.privacy.unlisted` / `compose.privacy.followers` / `privacy.message.short` は未訳のまま
 
-実測（2026-12-18）: 美食丼 / デルムリン丼 / キュアスタ！の `/api/v2/instance` はいずれも `5.0.2`（本番への適用はこれから）。
+実測: 2026-12-18 のトリアージの時点では 3 台とも `5.0.2`。同じ日に適用され、12-19 に美食丼 / デルムリン丼 / キュアスタ！の `/api/v2/instance` がいずれも `5.0.3` を返すことを確かめた。
+
+### v5.0.3 → v5.0.4（2026-12-19 トリアージ・本番は未適用）
+
+**client 影響なし（capsicum コード変更ゼロ）**。上流の差分は Web のフロント（`app/javascript`）・翻訳・`docker-compose.yml`・版番号だけで、`app/controllers/`・`app/serializers/`・`config/routes`・`streaming/`・`db/` に変更は無い。
+
+- **none（セキュリティ・実行環境）**: 公式コンテナの Node.js を 26.15.1 へ上げた（Node 26 の JSON.parse の脆弱性）。Mastodon のコードの修正ではない。コンテナを使わないサーバーは自分で Node を上げる話で、capsicum の経路には関係しない
+- **none（Web 専用）**: 画像の並びの崩れ（#42435）・検索候補の配色（#42442）・検索画面の戻るボタン（#42438）・見出しのフォーカスの枠（#42425）
+- **#1435（用語）**: `compose.privacy.followers` に「フォロワー (+メンション先)」の訳が付いた。`compose.privacy.unlisted` と `privacy.message.short` は未訳のまま
+- **用語の参考（#1454 編集履歴）**: 編集履歴まわりに「編集済」（`status.edited_badge`）・「更新履歴」（`status.version_history`）の訳が付いた
 
 ## 関連
 
