@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:window_manager/window_manager.dart';
 
+import '../../constants.dart';
 import '../../model/account.dart';
 import '../../model/deck_column.dart';
 import '../../provider/account_manager_provider.dart';
@@ -25,6 +26,7 @@ import '../util/annual_report_link.dart';
 import '../util/deck_close_unlocked.dart';
 import '../util/deck_navigation.dart';
 import '../util/deck_tabs.dart';
+import '../util/launch_url_toast.dart';
 import '../util/provider_scope_carrier.dart';
 import 'desktop_menu_model.dart';
 import 'notification_filter_button.dart';
@@ -581,6 +583,16 @@ List<MenuSubmenuEntry> buildDesktopMenuModel(
             icon: Icons.volunteer_activism_outlined,
             onSelected: () => context.push('/settings/supporter'),
           ),
+        // ドロワーと同じ入口 (#1478)。
+        MenuActionEntry(
+          label: AppConstants.feedbackLabel,
+          icon: Icons.feedback_outlined,
+          onSelected: () => launchUrlOrToast(
+            context,
+            AppConstants.contactUrl,
+            mode: LaunchMode.externalApplication,
+          ),
+        ),
         const MenuGroupSeparator(),
         const MenuProvidedEntry(
           macType: PlatformProvidedMenuItemType.servicesSubmenu,

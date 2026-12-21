@@ -1,3 +1,4 @@
+import 'package:capsicum/src/constants.dart';
 import 'package:capsicum/src/model/account.dart';
 import 'package:capsicum/src/model/account_key.dart';
 import 'package:capsicum/src/platform/now_playing/now_playing_provider.dart';
@@ -740,6 +741,41 @@ void main() {
 
     expect(model.map((m) => m.label), containsAll(['capsicum', '編集', '表示']));
   });
+
+  for (final inDeck in [false, true]) {
+    testWidgets('「要望・不具合を送る」が問い合わせフォームを開く (#1478・デッキ: $inDeck)', (
+      tester,
+    ) async {
+      final launched = <String>[];
+      const channel = MethodChannel('plugins.flutter.io/url_launcher');
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, (
+        call,
+      ) async {
+        if (call.method == 'launch') {
+          launched.add((call.arguments as Map)['url'] as String);
+        }
+        return true;
+      });
+      addTearDown(
+        () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+          channel,
+          null,
+        ),
+      );
+      final model = await buildModel(tester, inDeck: inDeck);
+
+      final entry = actionNamed(
+        childrenOf(model, 'capsicum'),
+        AppConstants.feedbackLabel,
+      );
+      expect(entry, isNotNull);
+      entry!.onSelected!();
+      await tester.pumpAndSettle();
+
+      expect(launched, [AppConstants.contactUrl.toString()]);
+      expect(tester.takeException(), isNull);
+    });
+  }
 }
 
 class _FakeNowPlaying implements NowPlayingProvider {

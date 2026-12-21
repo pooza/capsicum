@@ -11,8 +11,10 @@ import '../../provider/preferences_provider.dart';
 import '../../provider/server_config_provider.dart';
 import '../../provider/supporter_purchase_provider.dart';
 import '../../provider/unread_badge_provider.dart';
+import '../../url_helper.dart';
 import '../util/about_dialog.dart';
 import '../util/deck_navigation.dart';
+import '../util/launch_url_toast.dart';
 import '../util/mouse_drag_scroll_behavior.dart';
 import '../util/offline_account_display.dart';
 import 'emoji_text.dart';
@@ -392,6 +394,20 @@ Widget buildHomeDrawer(
                   context.push('/settings/supporter');
                 },
               ),
+            // 登録なしで要望を送れるフォームへの入口 (#1478)。全員に同じものを出す。
+            // アプリの中でやりとりできるようになったら (#1477)、行き先を差し替える。
+            ListTile(
+              leading: const Icon(Icons.feedback_outlined),
+              title: const Text(AppConstants.feedbackLabel),
+              onTap: () {
+                dismiss();
+                launchUrlOrToast(
+                  context,
+                  AppConstants.contactUrl,
+                  mode: LaunchMode.externalApplication,
+                );
+              },
+            ),
             ListTile(
               leading: const Icon(Icons.info_outline),
               title: const Text('capsicum について'),
