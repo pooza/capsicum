@@ -240,7 +240,7 @@ minor 内の patch 更新（自前 3 鯖は pooza が本番へリリース日に
 
 実測: 2026-12-18 のトリアージの時点では 3 台とも `5.0.2`。同じ日に適用され、12-19 に美食丼 / デルムリン丼 / キュアスタ！の `/api/v2/instance` がいずれも `5.0.3` を返すことを確かめた。
 
-### v5.0.3 → v5.0.4（2026-12-19 トリアージ・本番は未適用）
+### v5.0.3 → v5.0.4（本番 3 台適用済み・2026-12-19 トリアージ）
 
 **client 影響なし（capsicum コード変更ゼロ）**。上流の差分は Web のフロント（`app/javascript`）・翻訳・`docker-compose.yml`・版番号だけで、`app/controllers/`・`app/serializers/`・`config/routes`・`streaming/`・`db/` に変更は無い。
 
@@ -248,6 +248,8 @@ minor 内の patch 更新（自前 3 鯖は pooza が本番へリリース日に
 - **none（Web 専用）**: 画像の並びの崩れ（#42435）・検索候補の配色（#42442）・検索画面の戻るボタン（#42438）・見出しのフォーカスの枠（#42425）
 - **#1435（用語）**: `compose.privacy.followers` に「フォロワー (+メンション先)」の訳が付いた。`compose.privacy.unlisted` と `privacy.message.short` は未訳のまま
 - **用語の参考（#1454 編集履歴）**: 編集履歴まわりに「編集済」（`status.edited_badge`）・「更新履歴」（`status.version_history`）の訳が付いた
+
+実測: 2026-12-19 に本番 3 台へ適用され、12-21 に美食丼 / デルムリン丼 / キュアスタ！の `/api/v2/instance` がいずれも `5.0.4` を返すことを確かめた。
 
 ## 関連
 
