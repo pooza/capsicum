@@ -54,6 +54,8 @@ disable-model-invocation: true
 - `gh api repos/pooza/capsicum/milestones --jq '.[] | "\(.title) \(.state) \(.closed_at // "open")"'` — マイルストーンの open/closed 状態を確認
 - **`gh run list --workflow=analyze.yml --branch develop --limit 3` で CI の緑/赤を確認する。**赤なら**その場で直す**。develop は PR を経ずコミットが積まれるため、`dart format` / `dart analyze` の失敗が誰にも気付かれないまま残りうる。2026-08-05 の同期で、#934 のコミット以降 2 日間 format 失敗のまま develop が進んでいたのを発見した
 
+  ⚠⚠ **同期の中で CI の完了を待たない**（2026-12-21 pooza「本題を話すまでに 10 分も待ちたくない」）。ここで見るのは**前回までの push の結果だけ**。同期の途中で自分が push した分は、手元のガードのテスト（step 9）を通したら**待たずに報告へ進み**、結果は次の同期のこの項目で見る。⚠ `gh run watch` などの待ち受けを、前景でも背景でも走らせない（背景でも、終わったときに割り込む）
+
   ⚠⚠ **この応答は push した瞬間の真実を返さない**（2026-10-01 に 2 つの形で踏んだ）。**件数で判断しないこと**:
 
   - **push 直後は run がまだ無い。**「0 件になるのを待つ」形の待ち受けは、**登録される前に 0 件を返して即座に抜ける**。⚠ **待つ条件は `conclusion` の有無で書く**（`--json conclusion,headSha,event` + `--jq` で対象 SHA の `push` イベントを選び、値が出るまで待つ）
