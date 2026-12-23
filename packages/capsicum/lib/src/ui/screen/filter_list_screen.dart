@@ -1,4 +1,3 @@
-import 'package:capsicum_backends/capsicum_backends.dart' show MastodonAdapter;
 import 'package:capsicum_core/capsicum_core.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -85,13 +84,12 @@ class _FilterListScreenState extends ConsumerState<FilterListScreen> {
   /// ことがある → 案内する（2026-12-12 pooza・上流には頼まない）。
   Widget? _akkomaNote() {
     final adapter = ref.read(currentAdapterProvider);
-    if (adapter is! MastodonAdapter ||
-        adapter.filterShape != FilterShape.akkomaV1) {
-      return null;
-    }
+    if (adapter is! FilterSupport) return null;
+    final support = adapter as FilterSupport;
+    if (support.filterShape != FilterShape.akkomaV1) return null;
     // ⚠⚠ 読めたときだけ「当てています」と書く（v2.18 のリリース前レビュー・
     // #1461 の退行）。
-    final text = adapter.appliesMuteWords
+    final text = support.appliesMuteWords
         ? 'Web の設定の「単語フィルタ」も読み込んで、表示に当てています'
               '（この一覧には出ません）。Web で変えた単語フィルタは、Web の設定が'
               'サーバーに同期されてから、capsicum を起動し直すと反映されます。'

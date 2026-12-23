@@ -130,7 +130,7 @@ class SettingsScreen extends ConsumerWidget {
               SwitchListTile(
                 secondary: const Icon(Icons.system_update),
                 title: const Text('起動時に新しいバージョンを確認'),
-                subtitle: Text(StoreUpdateChecker.settingSubtitle),
+                subtitle: Text(StoreUpdateChecker.settingSubtitle()),
                 value: ref.watch(updateCheckEnabledProvider),
                 onChanged: (value) => ref
                     .read(updateCheckEnabledProvider.notifier)

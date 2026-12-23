@@ -48,6 +48,7 @@ capsicum は「最新版を対象にする」方針で開発しており、UI �
 | お気に入り（Mastodon） | いいね（一覧は「いいねした投稿」） | 廃止語 | Mastodon 5.0（`status.like`・#1373）。⚠ **Misskey の「お気に入り」はブックマーク相当の別機能**で、Misskey の画面ではそのまま。呼び名は `favouriteLabelFrom`（`util/action_labels.dart`） |
 | ブックマーク（Mastodon） | 投稿を保存（一覧は「保存した投稿」） | 廃止語 | Mastodon 5.0（`status.save` / `column.saved_posts`・#1373）。「投稿」はモロヘイヤの投稿の呼び名に従う（キュアスタ！は「キュア！を保存」）。Misskey は「お気に入り」のまま。文言一式は `BookmarkLabels` |
 | リスト（Mastodon） | カスタムフィード | 廃止語 | Mastodon 5.0（`column.custom_feeds`・#1373）。Misskey は「リスト」のまま。⚠ フィルターの適用先の表示名は上流の ja.yml に揃える側で、5.0.0 でも「ホームおよびリスト」なので変えない。呼び名は `listLabelFrom` |
+| 連合しない投稿の設定 | Akkoma は「ローカル限定」、Misskey は「ローカルのみ」 | 混同回避 | Akkoma では公開範囲の 1 つ（`visibility=local`・公開とだけ組み合わさる）、Misskey では公開範囲とは別のスイッチ（`localOnly`）。仕組みが違うので呼び名も分ける（#1458） |
 
 ⚠ **Mastodon 5.0 の用語は、版や種類で分けずに当てる**（2026-12-03 pooza・#1373）。4.7 の Mastodon と Akkoma（同じアダプタを通る）も新しい呼び名になる。⚠ **Mastodon の DM は「非公開の返信」のまま**にした —— 5.0 の Web のタブ名は「メッセージ」だが、5.0.0 の ja でも公開範囲は「非公開の返信」で上流の中で揺れており、Misskey のチャットの「メッセージ」とも重なるため。⚠ 代替テキストは、capsicum はもともと「説明 (ALT)」「画像の説明」と書いていて、5.0 の「画像の説明」とそろっている。訳がまだ無い用語（ローカル / 連合・ブロック / ミュートなど）は 4.7 のまま、後続の Issue で観測を続ける。
 

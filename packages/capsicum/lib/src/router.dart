@@ -651,6 +651,7 @@ final routerProvider = Provider<GoRouter>((ref) {
                 title: extra['title'] as String,
                 fetcher: extra['fetcher'] as UserListFetcher,
                 remoteOrigin: extra['remoteOrigin'] as RemoteUserListOrigin?,
+                emptyMessage: extra['emptyMessage'] as String?,
               );
             },
           ),

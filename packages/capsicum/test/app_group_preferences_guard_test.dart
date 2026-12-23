@@ -23,6 +23,10 @@ const _users = [
 bool buildsAppGroupPrefs(String source) =>
     maskComments(source).contains('SharedPreferencesAsyncFoundationOptions(');
 
+/// [source] が集約先へ委ねているか（コメントで触れているだけなら false）。
+bool delegatesToAppGroup(String source) =>
+    maskComments(source).contains('appGroupPreferences()');
+
 void main() {
   final files = sourceFiles('lib');
 
@@ -51,11 +55,22 @@ void main() {
       final file = files.where((f) => f.path == path).toList();
       expect(file, hasLength(1), reason: '$path が列挙に無い（動かしたらここも直す）');
       expect(
-        maskComments(file.single.readAsStringSync()),
-        contains('appGroupPreferences()'),
+        delegatesToAppGroup(file.single.readAsStringSync()),
+        isTrue,
         reason: '$path が App Group の保存先を使っていない',
       );
     }
+  });
+
+  test('delegatesToAppGroup: コメントで触れているだけなら当たらない', () {
+    expect(delegatesToAppGroup('final p = appGroupPreferences();'), isTrue);
+    expect(
+      delegatesToAppGroup(
+        '// appGroupPreferences() に委ねる\n'
+        '/* appGroupPreferences() */ final p = SharedPreferencesAsync();',
+      ),
+      isFalse,
+    );
   });
 
   group('buildsAppGroupPrefs の判定', () {

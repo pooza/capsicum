@@ -603,6 +603,9 @@ class _DeckUserListState extends ConsumerState<_DeckUserList> {
           );
     return UserListView(
       fetcher: widget.fetcher,
+      emptyMessage:
+          userListEmptyMessage(ref.watch(currentAdapterProvider), widget.tab) ??
+          UserListView.defaultEmptyMessage,
       footer: hint,
       // ⚠ 分かるまでは「いません」とも言わない（後から注記に変わると矛盾する）。
       emptyPlaceholder: _resolving ? const CircularProgressIndicator() : hint,

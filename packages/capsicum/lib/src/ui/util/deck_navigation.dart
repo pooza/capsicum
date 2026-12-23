@@ -202,6 +202,7 @@ void openUserList(
       extra: {
         'title': deckOnlyTabLabel(ref, tab, adapter, listen: false),
         'fetcher': fetcher,
+        'emptyMessage': ?userListEmptyMessage(adapter, tab),
         if (post != null)
           'remoteOrigin': remoteUserListOrigin(adapter, tab, post),
       },

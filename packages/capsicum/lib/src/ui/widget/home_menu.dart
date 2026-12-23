@@ -289,7 +289,7 @@ List<HomeNavItem> buildHomeNavItems(
         adapter is AnnualReportSupport &&
         annualReportVisible(
           ref
-              .watch(annualReportStateProvider(current.key.toStorageKey()))
+              .watch(annualReportStateProvider(annualReportKeyOf(current)))
               .valueOrNull,
         ))
       HomeNavItem(

@@ -180,8 +180,12 @@ class _FilterEditScreenState extends ConsumerState<FilterEditScreen> {
       Navigator.of(context).pop(true);
     } catch (e, st) {
       // ⚠ 422 は入力の検証で弾かれたもの（理由は下の SnackBar に出す）。
-      // 障害ではないので送らない（#1047 のリリース前レビュー）。
-      final rejected = e is DioException && e.response?.statusCode == 422;
+      // 障害ではないので送らない（#1047 のリリース前レビュー）。Akkoma は、要求の
+      // 形の検証（OpenApiSpex）で弾くと 400 を返す (#1473)。
+      final status = e is DioException ? e.response?.statusCode : null;
+      final rejected =
+          status == 422 ||
+          (status == 400 && support.filterShape == FilterShape.akkomaV1);
       if (!rejected) {
         reportOpFailure(
           tagKey: 'filter.op',

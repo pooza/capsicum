@@ -625,17 +625,18 @@ class _NotificationTileState extends ConsumerState<NotificationTile> {
     // シートを開く前に捕まえる (#990)。post_tile と同じ形。
     final timeline = readVisibleTimelines(ref);
 
+    final reaction = reactionSupportOf(adapter);
     EmojiActionSheet.show(
       context: context,
       shortcode: shortcode,
       emojiUrl: emojiUrl,
-      onReact: reactionSupportOf(adapter) != null
+      onReact: adapter != null && reaction != null
           ? () => _runReactionAction(
               messenger,
-              adapter as BackendAdapter,
+              adapter,
               targetPost.id,
               // 通知タイルからの経路も判定を通す (#1044・Codex P1)。
-              () => (adapter as ReactionSupport).addReaction(
+              () => reaction.addReaction(
                 targetPost.id,
                 // ⚠ host はシートを開く前に捕まえた `account` から取る
                 // （#990 / #1064 と同じ理由・Codex P2）。
@@ -655,14 +656,14 @@ class _NotificationTileState extends ConsumerState<NotificationTile> {
   void _showEmojiPicker(BuildContext context) {
     final account = ref.read(currentAccountProvider);
     final adapter = account?.adapter;
-    if (reactionSupportOf(adapter) == null) return;
+    final reaction = reactionSupportOf(adapter);
+    if (adapter == null || reaction == null) return;
 
     final post = notification.post;
     if (post == null) return;
     final targetPost = post.reblog ?? post;
     final messenger = ScaffoldMessenger.of(context);
-    final backend = adapter as BackendAdapter;
-    final reaction = adapter as ReactionSupport;
+    final BackendAdapter backend = adapter;
     // ⚠ **シートを開く前に捕まえる** (#990)。onSelected はシートを pop した後に
     // 走るので、その間にこのタイルが dispose されていると実行時の解決が投げ、
     // リアクションが送信されないまま無言で消える（post_tile と同じ形）。

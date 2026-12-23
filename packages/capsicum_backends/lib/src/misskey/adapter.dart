@@ -1363,13 +1363,14 @@ class MisskeyAdapter extends DecentralizedBackendAdapter
   }
 
   /// [type] を渡すと特定の絵文字でリアクションしたユーザーのみを取得する。
+  @override
   Future<({List<User> users, String? nextCursor})> getReactedBy(
-    String noteId, {
+    String postId, {
     TimelineQuery? query,
     String? type,
   }) async {
     final reactions = await client.getNoteReactions(
-      noteId,
+      postId,
       untilId: query?.maxId,
       limit: query?.limit,
       type: type,

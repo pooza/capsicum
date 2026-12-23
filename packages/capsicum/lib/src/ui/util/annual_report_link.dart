@@ -217,7 +217,7 @@ Future<void> _openAnnualReport(
     return;
   } finally {
     // 作成を依頼したあとは状態が変わっているので、項目の出し分けを引き直す。
-    container.invalidate(annualReportStateProvider(account.key.toStorageKey()));
+    container.invalidate(annualReportStateProvider(annualReportKeyOf(account)));
   }
   if (cancelled || url == null) return;
   closeDialog();

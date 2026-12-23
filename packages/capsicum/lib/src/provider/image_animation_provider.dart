@@ -70,8 +70,9 @@ bool isOnBattery(BatteryState state) => state == BatteryState.discharging;
 
 /// 電源の状態 (#1427)。アプリの寿命のあいだ購読し続ける。
 ///
-/// ⚠ **購読を途中で切らない。**battery_plus の Linux 実装は、購読を切ると
-/// 内部の StreamController を close し、以後の購読が流れなくなる。
+/// ⚠ **購読を途中で切らない。**battery_plus（7.1.2）の Linux 実装は
+/// `asBroadcastStream()` を `onCancel` なしで返すので、こちらが購読を切っても
+/// 元の購読（UPower の監視）は止まらない。切って節約にはならない。
 ///
 /// 省電力モードは変化を受け取れない（battery_plus に流れが無い）ので、充電の
 /// 状態が変わったときと、アプリが前面に戻ったときに読み直す。

@@ -415,6 +415,7 @@ class MastodonAdapter extends DecentralizedBackendAdapter
   /// ⚠⚠ フィルターの画面の「単語フィルタも当てています」はこれで出す。#1445 で
   /// 案内を移したときに「Akkoma か」だけの判定へ戻り、読めていなくても
   /// 「当てています」と出ていた（#1461 で直したものの退行）。
+  @override
   bool get appliesMuteWords => _isAkkoma && _muteWordsLoaded;
 
   /// v1 のフィルター（`/api/v1/filters`・#1444）。
@@ -422,9 +423,6 @@ class MastodonAdapter extends DecentralizedBackendAdapter
 
   /// akkoma-fe の「単語フィルタ」（#1462）。
   List<AkkomaV1Filter> _muteWords = const [];
-
-  /// akkoma-fe の単語フィルタの語の数 (#1462)。フィルターの画面の案内に使う。
-  int get akkomaMuteWordCount => _muteWords.length;
 
   /// 単語フィルタの読み込みの世代 (#1471・[_v1FiltersEpoch] と同じ理由)。
   int _muteWordsEpoch = 0;
@@ -2463,6 +2461,7 @@ class MastodonAdapter extends DecentralizedBackendAdapter
   /// ⚠ 口は `code` でしか絞れず、他サーバーの同名の絵文字も混ざるので、応答の
   /// `name`（他サーバーなら `code@host`）で絞り直す。⚠ ページ送りは無い
   /// （一度に全員が返る）。
+  @override
   Future<({List<User> users, String? nextCursor})> getReactedBy(
     String postId, {
     TimelineQuery? query,

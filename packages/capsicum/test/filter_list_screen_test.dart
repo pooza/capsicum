@@ -20,6 +20,9 @@ class _FakeAdapter extends Mock
   String get host => 'mstdn.example';
 
   @override
+  FilterShape get filterShape => FilterShape.mastodonV2;
+
+  @override
   Future<List<ServerFilter>> getFilters() async {
     if (error != null) throw error!;
     return filters;
