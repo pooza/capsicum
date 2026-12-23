@@ -34,3 +34,31 @@ TextEditingValue initialComposeBody(
     ),
   );
 }
+
+/// 書きかけを戻すときの本文とカーソル位置 (#1480)。
+///
+/// ハッシュタグの TL から開いたのに書きかけにそのタグが無ければ、末尾に足す。
+/// ⚠ カーソルは末尾のタグの手前（[initialComposeBody] と同じく、タグの後ろから
+/// 書き始めさせない）。
+TextEditingValue restoredComposeBody(String saved, List<String> hashtags) {
+  final missing = [
+    for (final tag in hashtags)
+      if (!RegExp(
+        '#${RegExp.escape(tag)}(?![\\p{L}\\p{N}_])',
+        unicode: true,
+        caseSensitive: false,
+      ).hasMatch(saved))
+        tag,
+  ];
+  final text = appendHashtags(saved, missing);
+  final suffix = appendHashtags('', hashtags);
+  final offset = missing.isNotEmpty
+      ? saved.length
+      : hashtags.isNotEmpty && text.endsWith(suffix)
+      ? text.length - suffix.length
+      : text.length;
+  return TextEditingValue(
+    text: text,
+    selection: TextSelection.collapsed(offset: offset),
+  );
+}

@@ -93,6 +93,25 @@ class ComposeDraft {
   /// 「選んだ」に倒す**（上の doc）。
   bool isChosen(String field) => chosen == null || chosen!.contains(field);
 
+  /// 入力の中身が同じか (#1480)。開いたときから何も変えていないフォームを
+  /// 保存しないために使う（返信は開いた時点でメンションが入っている）。
+  ///
+  /// ⚠ [savedAt] は見ない。添付は件数だけを見る（開いた時点で添付があるのは
+  /// 「削除して再編集」だけで、そちらは変えていなくても保存する）。
+  bool sameInputAs(ComposeDraft other) =>
+      text == other.text &&
+      cwText == other.cwText &&
+      cwEnabled == other.cwEnabled &&
+      attachmentCount == other.attachmentCount &&
+      scope == other.scope &&
+      sensitive == other.sensitive &&
+      localOnly == other.localOnly &&
+      _sameSet(chosen ?? const {}, other.chosen ?? const {}) &&
+      _sameSet(recipientIds.toSet(), other.recipientIds.toSet());
+
+  static bool _sameSet(Set<String> a, Set<String> b) =>
+      a.length == b.length && a.containsAll(b);
+
   /// 戻すものが何も無い (#1195)。
   ///
   /// ⚠⚠ **これを「下書きなし」として扱う。**`PopScope` の離脱時保存は無条件に
@@ -106,8 +125,8 @@ class ComposeDraft {
   /// ⚠ 本文が無ければ #964 の守り（本文だけ戻して公開範囲が既定へ戻る事故）は
   /// そもそも当たらないので、丸ごと捨ててよい。
   ///
-  /// ⚠ **宛先があるなら空ではない** (#1264)。自動保存が効く画面（まっさらな
-  /// 新規投稿）では、宛先は利用者が足したものしか入らない ＝ 入力そのもの。
+  /// ⚠ **宛先があるなら空ではない** (#1264)。返信のように開いた時点で宛先が
+  /// 入っている画面では、何も変えていないことを画面側が見る（[sameInputAs]）。
   bool get isEmpty =>
       text.isEmpty &&
       cwText.isEmpty &&
@@ -117,6 +136,9 @@ class ComposeDraft {
       recipientIds.isEmpty &&
       !(chosen?.isNotEmpty ?? false);
 }
+
+/// 退避してある書きかけ (#1480)。[slot] は開く・捨てるときに渡す。
+typedef StashedComposeDraft = ({String slot, ComposeDraft draft});
 
 /// 下書きの書き込みが拒まれた (#1011)。
 ///
@@ -174,12 +196,56 @@ class ComposeDraftSaveException implements Exception {
 /// ⚠ **捨てたことを画面が黙っていないか気にすること。**[save] は世代ガードで
 /// 弾いたとき null を返すだけなので、呼び出し側がそれを無視すると
 /// 「自動保存 hh:mm」を出したまま固まる（#1012 で扱っている）。
+///
+/// ## 返信・引用は相手の投稿ごとの置き場 (#1480)
+///
+/// [slot] を渡すと、新規投稿の置き場とは別の場所に保存する（[slotFor]）。同じ投稿に
+/// もう一度返信・引用するフォームを開くと戻る。⚠ 溜まり続けないよう、[maxSlots] 件・
+/// [slotLifetime] で古いものから消す。
+///
+/// ## 本文が入った状態で開いたフォーム (#1480)
+///
+/// 投稿バーから広げた・共有・テンプレートなどは [seeded] で作る。新規投稿の置き場を
+/// 使うが、**最初に保存するときに、先にあった書きかけを退避する**（[stashed]）。
+/// 保存するまでは置き場に触らない —— 開いて閉じただけ・投稿しただけで、関係のない
+/// 書きかけを消さないため。
 class ComposeDraftStore {
   /// [accountKey] は `AccountKey.toStorageKey()`。null なら旧グローバルスロット。
-  ComposeDraftStore({this.accountKey});
+  ComposeDraftStore({this.accountKey, this.slot, bool seeded = false})
+    : _claimed = !seeded;
 
   /// スロットを分けるアカウント識別子 (#964)。
   final String? accountKey;
+
+  /// 相手の投稿ごとの置き場 (#1480・[slotFor])。null なら新規投稿の置き場。
+  final String? slot;
+
+  /// この画面が置き場の中身を自分のものとしているか (#1480)。
+  ///
+  /// ⚠ false の間、置き場にあるのは**別の書きかけ**。消しても上書きしてもいけない。
+  bool _claimed;
+
+  /// 返信先・引用元から置き場の名前を決める (#1480)。どちらも無ければ null
+  /// （新規投稿の置き場）。
+  ///
+  /// ⚠ 削除して再編集も同じ関数を通す。元の投稿は消えているので「同じ投稿を
+  /// もう一度再編集する」ことはできないが、返信・引用なら相手の投稿から開き直せる。
+  static String? slotFor({String? replyToId, String? quoteId}) {
+    if (replyToId != null) return 'reply:$replyToId';
+    if (quoteId != null) return 'quote:$quoteId';
+    return null;
+  }
+
+  static const _stashPrefix = 'stash:';
+
+  /// 新規投稿以外の置き場を、アカウントごとに何件まで持つか (#1480)。
+  static const maxSlots = 30;
+
+  /// 新規投稿以外の置き場を、最後の保存からどれだけ持つか (#1480)。
+  static const slotLifetime = Duration(days: 30);
+
+  /// 使っている置き場の一覧 (#1480)。⚠ **最後に保存した順**（末尾が新しい）。
+  static const slotsKey = 'compose_draft_slots';
 
   static const textKey = 'compose_draft_text';
   static const cwTextKey = 'compose_draft_cw_text';
@@ -303,7 +369,163 @@ class ComposeDraftStore {
   /// する）。#1011 が書き込み拒否で同じ判断をしたのと同型。
   bool get superseded => _superseded;
 
-  String _k(String base) => accountKey == null ? base : '${base}_$accountKey';
+  String _k(String base) => _slotKey(base, slot);
+
+  String _slotKey(String base, String? slot) => _keyFor(base, accountKey, slot);
+
+  static String _keyFor(String base, String? accountKey, String? slot) {
+    final account = accountKey == null ? base : '${base}_$accountKey';
+    return slot == null ? account : '$account#$slot';
+  }
+
+  /// 相手の投稿ごとの置き場の世代印 (#1480)。
+  ///
+  /// ⚠ **端末には残さない。**世代印が守るのは「同時に開いている 2 枚の画面」なので、
+  /// アプリが動いている間だけ分かればよい。残すと、返信した投稿の数だけキーが
+  /// 溜まり続ける。
+  static final _slotGenerations = <String, int>{};
+
+  int _generation(SharedPreferences prefs) => slot == null
+      ? prefs.getInt(_k(generationKey)) ?? 0
+      : _slotGenerations[_k(generationKey)] ?? 0;
+
+  Future<bool> _setGeneration(SharedPreferences prefs, int next) async {
+    if (slot == null) return prefs.setInt(_k(generationKey), next);
+    _slotGenerations[_k(generationKey)] = next;
+    return true;
+  }
+
+  List<String> _slots(SharedPreferences prefs) =>
+      prefs.getStringList(_slotKey(slotsKey, null)) ?? const [];
+
+  /// [slot] が期限を過ぎたか (#1480)。
+  ///
+  /// ⚠ 退避した書きかけは**退避した時刻**から数える。中の保存時刻は書いたときの
+  /// ものなので、そちらで数えると、前から置いてあった書きかけが退避した途端に
+  /// 期限切れになる。
+  bool _expired(SharedPreferences prefs, String slot, DateTime now) {
+    final DateTime? since;
+    if (slot.startsWith(_stashPrefix)) {
+      final stamp = int.tryParse(slot.substring(_stashPrefix.length));
+      since = stamp == null ? null : DateTime.fromMicrosecondsSinceEpoch(stamp);
+    } else {
+      since = DateTime.tryParse(
+        prefs.getString(_slotKey(savedAtKey, slot)) ?? '',
+      );
+    }
+    return since == null || now.difference(since) > slotLifetime;
+  }
+
+  /// [slot] を「いちばん新しい」にし、多すぎる・古すぎる置き場を消す (#1480)。
+  ///
+  /// ⚠ 一覧の読み書きの間に await を挟まない。別の画面の更新と重なると、片方の
+  /// 登録が一覧から消えて、消す機会の無いキーが残る。
+  Future<bool> _touchSlot(
+    SharedPreferences prefs,
+    String slot,
+    DateTime now,
+  ) async {
+    final kept = <String>[];
+    final dropped = <String>[];
+    for (final other in _slots(prefs)) {
+      if (other == slot) continue;
+      (_expired(prefs, other, now) ? dropped : kept).add(other);
+    }
+    kept.add(slot);
+    while (kept.length > maxSlots) {
+      dropped.add(kept.removeAt(0));
+    }
+    final ok = await prefs.setStringList(_slotKey(slotsKey, null), kept);
+    for (final other in dropped) {
+      await _removeAll(prefs, (base) => _slotKey(base, other));
+    }
+    return ok;
+  }
+
+  Future<bool> _forgetSlot(SharedPreferences prefs, String slot) {
+    final slots = _slots(prefs);
+    if (!slots.contains(slot)) return Future.value(true);
+    return prefs.setStringList(_slotKey(slotsKey, null), [
+      for (final other in slots)
+        if (other != slot) other,
+    ]);
+  }
+
+  /// 新規投稿の置き場にある書きかけを、退避の置き場へ移す (#1480)。
+  ///
+  /// ⚠ 移し先に書けなければ投げる（元は消さない）。
+  Future<void> _stash(SharedPreferences prefs, DateTime now) async {
+    final existing = _read(prefs, _k);
+    if (existing == null) return;
+    // ⚠ 名前は重ねない。[openStashed] では、開くものと退避するものが同時に在る。
+    final slots = _slots(prefs);
+    var stamp = now.microsecondsSinceEpoch;
+    while (slots.contains('$_stashPrefix$stamp')) {
+      stamp++;
+    }
+    final target = '$_stashPrefix$stamp';
+    // ⚠ 時刻は元の保存時刻のまま。一覧に「いつ書いたか」を出すため。
+    final written = await _write(
+      prefs,
+      (base) => _slotKey(base, target),
+      existing,
+      savedAt: existing.savedAt ?? now,
+    );
+    if (!await _touchSlot(prefs, target, now) || !written) {
+      throw const ComposeDraftSaveException(
+        'shared preferences rejected stash',
+      );
+    }
+    await _removeAll(prefs, _k);
+    // 古い本文を書いていた画面が、このあと上書きしないようにする (#969)。
+    final next = _generation(prefs) + 1;
+    await _setGeneration(prefs, next);
+    _syncedGeneration = next;
+  }
+
+  /// 退避してある書きかけの一覧 (#1480)。新しいものが先。
+  Future<List<StashedComposeDraft>> stashed({required DateTime now}) =>
+      _serialized(() async {
+        final prefs = await SharedPreferences.getInstance();
+        final result = <StashedComposeDraft>[];
+        for (final slot in _slots(prefs)) {
+          if (!slot.startsWith(_stashPrefix)) continue;
+          if (_expired(prefs, slot, now)) continue;
+          final draft = _read(prefs, (base) => _slotKey(base, slot));
+          if (draft == null) continue;
+          result.add((slot: slot, draft: draft));
+        }
+        return result.reversed.toList();
+      });
+
+  /// 退避してある書きかけを捨てる (#1480)。
+  Future<void> deleteStashed(String slot) => _serialized(() async {
+    final prefs = await SharedPreferences.getInstance();
+    await _removeAll(prefs, (base) => _slotKey(base, slot));
+    await _forgetSlot(prefs, slot);
+  });
+
+  /// 退避してある書きかけを新規投稿の置き場へ戻す (#1480)。いま置き場にある
+  /// 書きかけは、入れ替わりに退避する。戻せたら true。
+  ///
+  /// ⚠ このあと呼び出し側はフォームを開き直す。この画面からはもう保存しない。
+  Future<bool> openStashed(String slot, {required DateTime now}) =>
+      _serialized(() async {
+        assert(this.slot == null, '新規投稿の置き場からだけ呼ぶ');
+        final prefs = await SharedPreferences.getInstance();
+        final draft = _read(prefs, (base) => _slotKey(base, slot));
+        if (draft == null) return false;
+        await _stash(prefs, now);
+        if (!await _write(prefs, _k, draft, savedAt: draft.savedAt ?? now)) {
+          throw const ComposeDraftSaveException(
+            'shared preferences rejected write',
+          );
+        }
+        await _removeAll(prefs, (base) => _slotKey(base, slot));
+        await _forgetSlot(prefs, slot);
+        _discarded = true;
+        return true;
+      });
 
   /// 現在の入力を保存する。[clear] 済みなら何もしない。
   ///
@@ -327,7 +549,14 @@ class ComposeDraftStore {
   Future<DateTime?> _save(ComposeDraft draft, {required DateTime now}) async {
     if (_discarded) return null;
     final prefs = await SharedPreferences.getInstance();
-    final current = prefs.getInt(_k(generationKey)) ?? 0;
+    if (!_claimed) {
+      // ⚠ 本文が入った状態で開いたフォーム (#1480)。先にあった書きかけを退避して
+      // から使い始める。書くものが無ければ、置き場には触らない。
+      if (draft.isEmpty) return null;
+      await _stash(prefs, now);
+      _claimed = true;
+    }
+    final current = _generation(prefs);
     // 一度でも同期していて（restore/save 済み）、その後に別画面が clear で世代を
     // 進めていたら、こちらの書き戻しは stale なので捨てる。まだ同期していない
     // （null）場合は現世代を採用して通常どおり保存する。
@@ -351,6 +580,7 @@ class ComposeDraftStore {
     // 出さない（世代ガードや破棄済みと同じ扱い）。
     if (draft.isEmpty) {
       await _removeAll(prefs, _k);
+      if (slot case final slot?) await _forgetSlot(prefs, slot);
       return null;
     }
 
@@ -358,51 +588,8 @@ class ComposeDraftStore {
     // false を返す。捨てていたため、**書けていないのに画面へ「自動保存 12:34」**
     // が出ていた。ユーザーはそれを信じてアプリを終了し、本文を失う。
     // 拒否は下で例外へ翻訳する（意図的な no-op と同じ null にしない）。
-    var ok = true;
-    ok = await prefs.setString(_k(textKey), draft.text) && ok;
-    ok = await prefs.setString(_k(cwTextKey), draft.cwText) && ok;
-    ok = await prefs.setBool(_k(cwEnabledKey), draft.cwEnabled) && ok;
-    ok =
-        await prefs.setInt(_k(attachmentCountKey), draft.attachmentCount) && ok;
-    // ⚠ **空なら書かずに消す (#1130)。**前回のぶんが残ると、添付を全部外した
-    // あとの復元で消したはずの画像が戻る。
-    if (draft.attachments.isEmpty) {
-      await prefs.remove(_k(attachmentsKey));
-    } else {
-      ok =
-          await prefs.setString(
-            _k(attachmentsKey),
-            jsonEncode([for (final a in draft.attachments) a.toJson()]),
-          ) &&
-          ok;
-    }
-    ok = await prefs.setBool(_k(sensitiveKey), draft.sensitive) && ok;
-    ok = await prefs.setBool(_k(localOnlyKey), draft.localOnly) && ok;
-    ok = await prefs.setString(_k(savedAtKey), now.toIso8601String()) && ok;
-    if (draft.scope != null) {
-      ok = await prefs.setString(_k(scopeKey), draft.scope!.name) && ok;
-    } else {
-      await prefs.remove(_k(scopeKey));
-    }
-    // 利用者が自分で選んだ設定 (#1195)。⚠ **null（旧スロット）では書かない** ——
-    // 消すと「分からない＝全部選んだ」に戻ってしまい、せっかく立てた印が消える。
-    if (draft.chosen != null) {
-      ok =
-          await prefs.setStringList(
-            _k(chosenKey),
-            draft.chosen!.toList()..sort(),
-          ) &&
-          ok;
-    }
-    // 指名の宛先 (#1264)。⚠ **空なら書かずに消す** —— 前回のぶんが残ると、
-    // 外したはずの宛先が次の復元で戻る（添付と同じ形・#1130）。
-    if (draft.recipientIds.isEmpty) {
-      await prefs.remove(_k(recipientsKey));
-    } else {
-      ok =
-          await prefs.setStringList(_k(recipientsKey), draft.recipientIds) &&
-          ok;
-    }
+    var ok = await _write(prefs, _k, draft, savedAt: now);
+    if (slot case final slot?) ok = await _touchSlot(prefs, slot, now) && ok;
     // 世代印は書き込みの成否と別（このスロットに触った事実は変わらない）。
     //
     // ⚠⚠ **await をまたいだ間に [clear] が進めた印を巻き戻さない (v1.60 レビュー)。**
@@ -436,6 +623,78 @@ class ComposeDraftStore {
     return now;
   }
 
+  /// [draft] を [key] の置き場へ書く。拒まれた書き込みがあれば false。
+  Future<bool> _write(
+    SharedPreferences prefs,
+    String Function(String) key,
+    ComposeDraft draft, {
+    required DateTime savedAt,
+  }) async {
+    var ok = true;
+    ok = await prefs.setString(key(textKey), draft.text) && ok;
+    ok = await prefs.setString(key(cwTextKey), draft.cwText) && ok;
+    ok = await prefs.setBool(key(cwEnabledKey), draft.cwEnabled) && ok;
+    ok =
+        await prefs.setInt(key(attachmentCountKey), draft.attachmentCount) &&
+        ok;
+    // ⚠ **空なら書かずに消す (#1130)。**前回のぶんが残ると、添付を全部外した
+    // あとの復元で消したはずの画像が戻る。
+    if (draft.attachments.isEmpty) {
+      await prefs.remove(key(attachmentsKey));
+    } else {
+      ok =
+          await prefs.setString(
+            key(attachmentsKey),
+            jsonEncode([for (final a in draft.attachments) a.toJson()]),
+          ) &&
+          ok;
+    }
+    ok = await prefs.setBool(key(sensitiveKey), draft.sensitive) && ok;
+    ok = await prefs.setBool(key(localOnlyKey), draft.localOnly) && ok;
+    ok =
+        await prefs.setString(key(savedAtKey), savedAt.toIso8601String()) && ok;
+    if (draft.scope != null) {
+      ok = await prefs.setString(key(scopeKey), draft.scope!.name) && ok;
+    } else {
+      await prefs.remove(key(scopeKey));
+    }
+    // 利用者が自分で選んだ設定 (#1195)。⚠ **null（旧スロット）では書かない** ——
+    // 消すと「分からない＝全部選んだ」に戻ってしまい、せっかく立てた印が消える。
+    if (draft.chosen != null) {
+      ok =
+          await prefs.setStringList(
+            key(chosenKey),
+            draft.chosen!.toList()..sort(),
+          ) &&
+          ok;
+    }
+    // 指名の宛先 (#1264)。⚠ **空なら書かずに消す** —— 前回のぶんが残ると、
+    // 外したはずの宛先が次の復元で戻る（添付と同じ形・#1130）。
+    if (draft.recipientIds.isEmpty) {
+      await prefs.remove(key(recipientsKey));
+    } else {
+      ok =
+          await prefs.setStringList(key(recipientsKey), draft.recipientIds) &&
+          ok;
+    }
+    return ok;
+  }
+
+  /// 投稿バーから広げたときの復元 (#1480)。置き場にあるのが [seed] から書き進めた
+  /// ものなら、その続きとして読む。別の書きかけなら null を返し、触らない。
+  ///
+  /// ⚠ 投稿バーは、投稿せずに戻ると打ちかけの本文を残している。もう一度広げた
+  /// ときにバーの本文だけから始めると、フォームで書き足したぶんが消えて見える。
+  Future<ComposeDraft?> restoreContinuing(String seed) => _serialized(() async {
+    final prefs = await SharedPreferences.getInstance();
+    final draft = _read(prefs, _k);
+    if (draft == null || seed.trim().isEmpty) return null;
+    if (!draft.text.startsWith(seed.trimRight())) return null;
+    _claimed = true;
+    _syncedGeneration = _generation(prefs);
+    return draft;
+  });
+
   /// 保存済みの入力を読む。何も保存されていなければ null。
   ///
   /// アカウント別スロットが空で旧グローバルスロットに中身があれば、**このアカ
@@ -444,10 +703,10 @@ class ComposeDraftStore {
 
   Future<ComposeDraft?> _restore() async {
     final prefs = await SharedPreferences.getInstance();
-    _syncedGeneration = prefs.getInt(_k(generationKey)) ?? 0;
+    _syncedGeneration = _generation(prefs);
 
     var draft = _read(prefs, _k);
-    if (draft == null && accountKey != null) {
+    if (draft == null && accountKey != null && slot == null) {
       final legacy = _read(prefs, (k) => k);
       if (legacy != null) {
         await _removeAll(prefs, (k) => k);
@@ -564,9 +823,11 @@ class ComposeDraftStore {
 
   Future<bool> _clear({required bool discard}) async {
     if (discard) _discarded = true;
+    // ⚠ まだ 1 度も保存していないなら、置き場にあるのは別の書きかけ (#1480)。
+    if (!_claimed) return true;
     final prefs = await SharedPreferences.getInstance();
-    final next = (prefs.getInt(_k(generationKey)) ?? 0) + 1;
-    final advanced = await prefs.setInt(_k(generationKey), next);
+    final next = _generation(prefs) + 1;
+    final advanced = await _setGeneration(prefs, next);
     // 世代を進めた当人なので、自分の印も進める。放っておくと世代ガード (#969)
     // が**自分自身の**以降の保存を stale と見て捨てる。
     //
@@ -582,6 +843,9 @@ class ComposeDraftStore {
     for (final base in _allKeys) {
       removed = await prefs.remove(_k(base)) && removed;
     }
+    if (slot case final slot?) {
+      removed = await _forgetSlot(prefs, slot) && removed;
+    }
     return advanced && removed;
   }
 
@@ -591,8 +855,15 @@ class ComposeDraftStore {
   /// ⚠ **世代印まで消す。**アカウントごと居なくなるので、残す意味がない。
   static Future<void> clearForAccount(String accountKey) async {
     final prefs = await SharedPreferences.getInstance();
-    for (final base in [..._allKeys, generationKey]) {
-      await prefs.remove('${base}_$accountKey');
+    final slotsOfAccount = _keyFor(slotsKey, accountKey, null);
+    // 相手の投稿ごとの置き場と、退避した書きかけも消す (#1480)。
+    for (final slot in prefs.getStringList(slotsOfAccount) ?? const []) {
+      for (final base in _allKeys) {
+        await prefs.remove(_keyFor(base, accountKey, slot));
+      }
+    }
+    for (final base in [..._allKeys, generationKey, slotsKey]) {
+      await prefs.remove(_keyFor(base, accountKey, null));
     }
   }
 }

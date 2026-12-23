@@ -29,7 +29,7 @@ void main() {
   /// [signature] で始まるメソッドの本体（コメントを落としたもの）。
   String bodyOf(String signature) => methodBody(lines, signature);
 
-  test('⚠ 走査が空振りしていない（4 つのメソッドを拾えている）', () {
+  test('⚠ 走査が空振りしていない（メソッドを拾えている）', () {
     for (final signature in _signatures) {
       expect(
         bodyOf(signature),
@@ -40,7 +40,9 @@ void main() {
   });
 
   test('保存値に宛先を載せる', () {
-    expect(savesRecipients(bodyOf(_saveDraft)), isTrue);
+    // 保存値は `_snapshotComposeDraft` で組む (#1480)。
+    expect(savesRecipients(bodyOf(_snapshot)), isTrue);
+    expect(bodyOf(_saveDraft), contains('_snapshotComposeDraft()'));
   });
 
   test('宛先を足したら保存を予約する', () {
@@ -98,13 +100,16 @@ void main() {
   });
 }
 
+const _snapshot = '  ComposeDraft _snapshotComposeDraft() {';
 const _saveDraft = '  Future<void> _saveDraft() async {';
 const _addRecipients = '  Future<void> _addRecipients() async {';
 const _removeRecipient = '  void _removeRecipient(String id) {';
-const _restoreDraft = '  Future<void> _restoreDraft() async {';
+const _restoreDraft =
+    '  Future<void> _restoreDraft(Future<ComposeDraft?> Function() read) async {';
 const _undoDraftRestore = '  void _undoDraftRestore() {';
 
 const _signatures = [
+  _snapshot,
   _saveDraft,
   _addRecipients,
   _removeRecipient,
