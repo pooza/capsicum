@@ -343,10 +343,16 @@ class MastodonAdapter extends DecentralizedBackendAdapter
   /// このセッションでフィルターを読めたか (#1444)。
   bool _clientFiltersLoaded = false;
 
-  /// フィルターの読み込みの最後の失敗（成功したら null）。⚠ backends からは Sentry を
-  /// 呼べないので、復元する側が拾って記録する（v2.17 のリリース前レビュー）。
+  /// v1 のフィルターの読み込みの最後の失敗（成功したら null）。⚠ backends からは
+  /// Sentry を呼べないので、復元する側・保存する側が拾って記録する（v2.17 の
+  /// リリース前レビュー）。
   Object? _clientFiltersError;
   Object? get clientFiltersError => _clientFiltersError;
+
+  /// 単語フィルタの読み込みの最後の失敗 (#1471)。無い（404）は失敗ではない。
+  /// 形が変わっていたら [AkkomaMuteWordsFormatException]。
+  Object? _muteWordsError;
+  Object? get muteWordsError => _muteWordsError;
 
   /// 自分の既定の公開範囲として `local` を受け取ったか（v2.17 のリリース前レビュー）。
   ///
@@ -365,22 +371,33 @@ class MastodonAdapter extends DecentralizedBackendAdapter
   /// （フィルターが効かないだけ・それまでと同じ）。
   Future<void> _loadClientFilters() async {
     if (!_isAkkoma) return;
+    await _loadV1Filters();
+    // ⚠ 単語フィルタは別に読む（片方の失敗でもう片方を止めない）。
+    await _loadMuteWords();
+  }
+
+  /// v1 のフィルターの読み込みの世代 (#1471)。セッションの読み込みと、保存の後の
+  /// 読み直しが重なったとき、後から着いた古い応答で作成前の一覧に戻さないため。
+  int _v1FiltersEpoch = 0;
+
+  /// v1 のフィルターだけを読み直す (#1471)。読めなければ前の値のまま。
+  Future<void> _loadV1Filters() async {
+    final epoch = ++_v1FiltersEpoch;
     try {
-      _v1Filters = await client.getAkkomaV1Filters();
+      final filters = await client.getAkkomaV1Filters();
+      if (epoch != _v1FiltersEpoch) return;
+      _v1Filters = filters;
       _clientFiltersLoaded = true;
       _clientFiltersError = null;
     } catch (e) {
-      // 読めなければ前の値のまま。
+      if (epoch != _v1FiltersEpoch) return;
       _clientFiltersError = e;
     }
-    // ⚠ 単語フィルタは別に読む（片方の失敗でもう片方を止めない）。
-    final muteWords = await _loadMuteWords();
-    if (muteWords != null) {
-      _muteWords = muteWords;
-      _muteWordsLoaded = true;
-    }
-    _clientFilters = [..._v1Filters, ..._muteWords];
+    _combineClientFilters();
   }
+
+  void _combineClientFilters() =>
+      _clientFilters = [..._v1Filters, ..._muteWords];
 
   bool _muteWordsLoaded = false;
 
@@ -409,37 +426,58 @@ class MastodonAdapter extends DecentralizedBackendAdapter
   /// akkoma-fe の単語フィルタの語の数 (#1462)。フィルターの画面の案内に使う。
   int get akkomaMuteWordCount => _muteWords.length;
 
-  /// akkoma-fe の「単語フィルタ」を読む (#1462)。読めなければ null（前の値を残す）。
+  /// 単語フィルタの読み込みの世代 (#1471・[_v1FiltersEpoch] と同じ理由)。
+  int _muteWordsEpoch = 0;
+
+  /// akkoma-fe の「単語フィルタ」を読む (#1462)。通信に失敗したら前の値を残す。
+  Future<void> _loadMuteWords() async {
+    final epoch = ++_muteWordsEpoch;
+    List<AkkomaV1Filter>? words;
+    Object? error;
+    try {
+      words = await _fetchMuteWords();
+    } catch (e) {
+      error = e;
+    }
+    if (epoch != _muteWordsEpoch) return;
+    _muteWordsError = error;
+    if (words != null) {
+      _muteWords = words;
+      _muteWordsLoaded = true;
+    } else if (error == null || error is AkkomaMuteWordsFormatException) {
+      // ⚠ どのプロファイルか分からない・形が違う ＝ 読めていない扱い（「当てて
+      // います」と出さない・v2.18 のリリース前レビュー）。前の語も当てない。
+      _muteWords = const [];
+      _muteWordsLoaded = false;
+    }
+    _combineClientFilters();
+  }
+
+  /// 単語フィルタをサーバーから読む。どのプロファイルか決められなければ null。
   ///
   /// ⚠ プロファイルは `default` を読む。無ければ、プロファイルが 1 つしか無い
   /// ときだけそれを読む（2026-12-12 pooza）。どれを使うかはブラウザごとに決まって
   /// いて、capsicum からは分からない。
-  /// ⚠ API の約束が無い（akkoma-fe の内部の形）ので、形が違えば空として扱う。
-  Future<List<AkkomaV1Filter>?> _loadMuteWords() async {
+  Future<List<AkkomaV1Filter>?> _fetchMuteWords() async {
     try {
       return parseAkkomaMuteWords(
         await client.getAkkomaFrontendSettingsProfile('default'),
       );
     } on DioException catch (e) {
-      if (e.response?.statusCode != 404) return null;
-    } catch (_) {
-      return null;
+      if (e.response?.statusCode != 404) rethrow;
     }
+    final List<String> names;
     try {
-      final names = await client.listAkkomaFrontendSettingsProfiles();
-      if (names.length != 1) {
-        // ⚠ どのプロファイルか分からない ＝ 読めていない扱い（「当てています」と
-        // 出さない・v2.18 のリリース前レビュー）。前の語も当てない。
-        _muteWords = const [];
-        _muteWordsLoaded = false;
-        return null;
-      }
-      return parseAkkomaMuteWords(
-        await client.getAkkomaFrontendSettingsProfile(names.single),
-      );
-    } catch (_) {
-      return null;
+      names = await client.listAkkomaFrontendSettingsProfiles();
+    } on DioException catch (e) {
+      // 設定プロファイルの口が無い。失敗ではない。
+      if (e.response?.statusCode == 404) return null;
+      rethrow;
     }
+    if (names.length != 1) return null;
+    return parseAkkomaMuteWords(
+      await client.getAkkomaFrontendSettingsProfile(names.single),
+    );
   }
 
   /// まだ読めていなければ、フィルターを読む (#1444)。
@@ -1979,10 +2017,30 @@ class MastodonAdapter extends DecentralizedBackendAdapter
 
   /// Akkoma の v1 のフィルターを、作る・変える・消すのあとに読み直す (#1445)。
   /// ⚠ 端末で当てているので、読み直さないと次に起動するまで効かない。
-  Future<void> _reloadAkkomaFilters() async {
-    _clientFiltersLoaded = false;
-    await _loadClientFilters();
+  ///
+  /// ⚠⚠ **先に手元の一覧を [change] で書き換える** (#1471)。読み直しが失敗しても、
+  /// いま保存したものは効かせる。⚠ 読み込み済みの印は落とさない（落とすと、読み
+  /// 直しに失敗しただけで「当てていない」側の表示になる）。
+  Future<void> _reloadAkkomaFilters(
+    List<AkkomaV1Filter> Function(List<AkkomaV1Filter> current) change,
+  ) async {
+    _v1Filters = change(_v1Filters);
+    _combineClientFilters();
+    await _loadV1Filters();
   }
+
+  /// [saved] を一覧へ入れる（同じ id があれば置き換える）。応答が読めなかった
+  /// 回（null）は変えない。
+  static List<AkkomaV1Filter> _withAkkomaFilter(
+    List<AkkomaV1Filter> current,
+    AkkomaV1Filter? saved,
+  ) => saved == null
+      ? current
+      : [
+          for (final f in current)
+            if (f.id != saved.id) f,
+          saved,
+        ];
 
   @override
   Future<List<ServerFilter>> getFilters() async {
@@ -2010,7 +2068,7 @@ class MastodonAdapter extends DecentralizedBackendAdapter
       final created = await client.createAkkomaV1Filter(
         akkomaFilterBody(draft),
       );
-      await _reloadAkkomaFilters();
+      await _reloadAkkomaFilters((c) => _withAkkomaFilter(c, created));
       return _akkomaSaved(created);
     }
     return parseMastodonFilter(
@@ -2025,7 +2083,7 @@ class MastodonAdapter extends DecentralizedBackendAdapter
         id,
         akkomaFilterBody(draft),
       );
-      await _reloadAkkomaFilters();
+      await _reloadAkkomaFilters((c) => _withAkkomaFilter(c, updated));
       return _akkomaSaved(updated);
     }
     return parseMastodonFilter(
@@ -2037,7 +2095,12 @@ class MastodonAdapter extends DecentralizedBackendAdapter
   Future<void> deleteFilter(String id) async {
     if (_isAkkoma) {
       await client.deleteAkkomaV1Filter(id);
-      await _reloadAkkomaFilters();
+      await _reloadAkkomaFilters(
+        (c) => [
+          for (final f in c)
+            if (f.id != id) f,
+        ],
+      );
       return;
     }
     await client.deleteFilter(id);

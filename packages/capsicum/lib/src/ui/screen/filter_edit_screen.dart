@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../model/account.dart';
 import '../../provider/account_manager_provider.dart';
 import '../../provider/server_config_provider.dart';
+import '../../service/akkoma_filter_report.dart';
 import '../../service/sentry_op_failure.dart';
 import '../../util/upstream_error_message.dart';
 import '../util/filter_labels.dart';
@@ -149,6 +150,13 @@ class _FilterEditScreenState extends ConsumerState<FilterEditScreen> {
     return null;
   }
 
+  /// 保存の後の読み直しに失敗していたら記録する (#1471)。保存は済んでいるので、
+  /// 画面には出さない。
+  void _reportReload() {
+    final adapter = _account?.adapter;
+    if (adapter != null) reportAkkomaFilterErrors(adapter, 'filter saved');
+  }
+
   Future<void> _save() async {
     final support = _support;
     if (support == null || _saving) return;
@@ -167,6 +175,7 @@ class _FilterEditScreenState extends ConsumerState<FilterEditScreen> {
       } else {
         await support.updateFilter(widget.filter!.id, draft);
       }
+      _reportReload();
       if (!mounted) return;
       Navigator.of(context).pop(true);
     } catch (e, st) {
@@ -222,6 +231,7 @@ class _FilterEditScreenState extends ConsumerState<FilterEditScreen> {
     setState(() => _saving = true);
     try {
       await support.deleteFilter(filter.id);
+      _reportReload();
       if (!mounted) return;
       Navigator.of(context).pop(true);
     } catch (e, st) {

@@ -344,14 +344,15 @@ void main() {
       now: _now,
     );
 
-    test('形が違えば空（API の約束が無いので黙って何もしない）', () {
+    test('形が違えば空（API の約束が無い）', () {
       expect(parseAkkomaMuteWords(null), isEmpty);
       expect(parseAkkomaMuteWords({'settings': 'x'}), isEmpty);
+      // ⚠ settings はあるのに配列でないのは、保存の形が変わった合図 (#1471)。
       expect(
-        parseAkkomaMuteWords({
+        () => parseAkkomaMuteWords({
           'settings': {'muteWords': 'ネタバレ'},
         }),
-        isEmpty,
+        throwsA(isA<AkkomaMuteWordsFormatException>()),
       );
       expect(words(['', '  ', 3, null]), isEmpty);
     });
@@ -480,6 +481,28 @@ void main() {
         // frontend_settings の口が無い（default も一覧も 404）。
         final adapter = await adapterWith('akkoma-mute4.example', {});
         expect(adapter.appliesMuteWords, isFalse);
+      });
+
+      test('⚠ 口が無い（404）のは失敗として残さない', () async {
+        final adapter = await adapterWith('akkoma-mute5.example', {});
+        expect(adapter.muteWordsError, isNull);
+      });
+
+      test('⚠⚠ 設定はあるのに単語フィルタの形が違えば、合図を残す (#1471)', () async {
+        for (final (host, settings) in [
+          ('akkoma-mute6.example', <String, Object>{'muteWords': 'ネタ'}),
+          ('akkoma-mute7.example', <String, Object>{'theme': 'dark'}),
+        ]) {
+          final adapter = await adapterWith(host, {
+            '/api/v1/akkoma/frontend_settings/pleroma-fe/default': {
+              'settings': settings,
+              'version': 3,
+            },
+          });
+          expect(adapter.muteWordsError, isA<AkkomaMuteWordsFormatException>());
+          expect(adapter.appliesMuteWords, isFalse);
+          expect(adapter.clientFiltersError, isNull, reason: 'v1 とは別');
+        }
       });
 
       test('本家 Mastodon では読まない（当てていない扱い）', () async {

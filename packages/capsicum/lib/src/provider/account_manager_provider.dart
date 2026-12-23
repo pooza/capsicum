@@ -15,6 +15,7 @@ import '../model/account_key.dart';
 import '../model/offline_account.dart';
 import '../preset_servers.dart';
 import '../service/account_storage.dart';
+import '../service/akkoma_filter_report.dart';
 import '../service/annict_draft_store.dart';
 import '../service/background_notification_service.dart';
 import '../service/compose_draft_store.dart';
@@ -1233,14 +1234,10 @@ class AccountManagerNotifier extends Notifier<AccountManagerState> {
     // 分からずに抜けている。⚠ タイムラインより先（アカウントを state に入れる前）。
     if (adapter is MastodonAdapter) {
       await adapter.ensureClientFilters();
-      final filtersError = adapter.clientFiltersError;
-      if (filtersError != null) {
-        debugLogException(
-          'capsicum: restoreSessions: Akkoma filters failed for '
-          '${sentrySafeAccountKey(keyStr)}',
-          filtersError,
-        );
-      }
+      reportAkkomaFilterErrors(
+        adapter,
+        'restoreSessions ${sentrySafeAccountKey(keyStr)}',
+      );
     }
 
     final account = Account(

@@ -49,7 +49,8 @@ const akkomaMuteWordTitle = '単語フィルタ';
 /// pleroma-fe/:profile` の応答）から、単語フィルタを読む (#1462)。
 ///
 /// ⚠⚠ **API の約束が無い**（akkoma-fe の内部の状態をそのまま保存した形）。
-/// 形が違えば空を返す（黙って何もしない）。
+/// `settings` はあるのに `muteWords` が配列でなければ、保存の形が変わった合図
+/// として [AkkomaMuteWordsFormatException] を投げる (#1471)。それ以外の違いは空。
 ///
 /// - `muteWords`: 文字列の配列（空白だけの語は捨てる）
 /// - `hideFilteredStatuses` / `hideWordFilteredPosts`: どちらかが true なら
@@ -61,7 +62,7 @@ List<AkkomaV1Filter> parseAkkomaMuteWords(Object? json) {
   final settings = json['settings'];
   if (settings is! Map<String, dynamic>) return const [];
   final words = settings['muteWords'];
-  if (words is! List) return const [];
+  if (words is! List) throw AkkomaMuteWordsFormatException(words.runtimeType);
   final hide =
       settings['hideFilteredStatuses'] == true ||
       settings['hideWordFilteredPosts'] == true;
@@ -75,6 +76,18 @@ List<AkkomaV1Filter> parseAkkomaMuteWords(Object? json) {
           muteWord: true,
         ),
   ];
+}
+
+/// akkoma-fe の設定に、単語フィルタの配列が無かった (#1471)。⚠ 設定の中身は
+/// 載せない（Sentry へ出る）。
+class AkkomaMuteWordsFormatException implements Exception {
+  const AkkomaMuteWordsFormatException(this.actual);
+
+  /// `muteWords` の型（無ければ `Null`）。
+  final Type actual;
+
+  @override
+  String toString() => 'AkkomaMuteWordsFormatException(muteWords: $actual)';
 }
 
 /// 単語フィルタの語を探す正規表現 (#1462)。akkoma-fe と同じく、部分一致・
