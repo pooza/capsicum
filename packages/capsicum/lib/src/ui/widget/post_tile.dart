@@ -50,6 +50,7 @@ import 'filter_scope.dart';
 import 'home_menu.dart' show pickFollowedChannel;
 import 'hover_users_overlay.dart';
 import 'inline_custom_emoji.dart';
+import 'post_revisions_sheet.dart';
 import 'post_touch_action_row.dart';
 import 'preview_card_widget.dart';
 import 'reaction_picker_sheet.dart';
@@ -737,13 +738,7 @@ class _PostTileState extends ConsumerState<PostTile> {
                                     const SizedBox(width: 2),
                                     _maybeDesktopTooltip(
                                       _editedTooltip(displayPost.editedAt!),
-                                      Icon(
-                                        Icons.edit,
-                                        size: 14,
-                                        color: Theme.of(
-                                          context,
-                                        ).textTheme.bodySmall?.color,
-                                      ),
+                                      _editedMark(context, displayPost),
                                     ),
                                   ],
                                 ],
@@ -1588,6 +1583,14 @@ class _PostTileState extends ConsumerState<PostTile> {
                         const SnackBar(content: Text('URL をコピーしました')),
                       );
                     },
+                  ),
+                // 更新履歴 (#1454)。編集された投稿にだけ出す。
+                if (canShowPostRevisions(adapter, targetPost))
+                  item(
+                    leading: const Icon(Icons.history),
+                    title: const Text('更新履歴を表示'),
+                    onSelected: () =>
+                        unawaited(showPostRevisions(context, ref, targetPost)),
                   ),
                 if (hashtags.isNotEmpty)
                   item(
@@ -2469,6 +2472,26 @@ class _PostTileState extends ConsumerState<PostTile> {
   ///
   /// ⚠ **相対日時表示のときも常に返す。**[_absoluteTimeTooltip] と違い、絶対日時
   /// を表示していても「いつ編集されたか」は画面に出ていないため省略できない。
+  /// 「編集済み」の印。押すと更新履歴を開く (#1454・開けないサーバーでは印だけ)。
+  Widget _editedMark(BuildContext context, Post displayPost) {
+    final icon = Icon(
+      Icons.edit,
+      size: 14,
+      color: Theme.of(context).textTheme.bodySmall?.color,
+    );
+    final adapter = ref.watch(currentAdapterProvider);
+    if (!canShowPostRevisions(adapter, displayPost)) return icon;
+    return Semantics(
+      button: true,
+      label: '更新履歴',
+      child: InkResponse(
+        radius: 16,
+        onTap: () => unawaited(showPostRevisions(context, ref, displayPost)),
+        child: icon,
+      ),
+    );
+  }
+
   String _editedTooltip(DateTime editedAt) =>
       '編集済み ${formatAbsoluteTime(editedAt)}';
 

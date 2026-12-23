@@ -913,6 +913,39 @@ extension CapsicumMastodonMediaAttachmentExtension on MastodonMediaAttachment {
   }
 }
 
+/// 更新履歴の 1 版（Mastodon の `StatusEdit`・Akkoma も同じ形）(#1454)。
+PostRevision mastodonPostRevision(Map<String, dynamic> json) {
+  final content = json['content'] as String? ?? '';
+  final spoiler = json['spoiler_text'] as String?;
+  final options = (json['poll'] as Map<String, dynamic>?)?['options'];
+  return PostRevision(
+    createdAt: DateTime.parse(json['created_at'] as String),
+    content: content,
+    spoilerText: spoiler?.isNotEmpty == true ? spoiler : null,
+    sensitive: json['sensitive'] as bool? ?? false,
+    attachments: [
+      for (final a in json['media_attachments'] as List? ?? const [])
+        MastodonMediaAttachment.fromJson(
+          a as Map<String, dynamic>,
+        ).toCapsicum(),
+    ],
+    pollOptions: [
+      if (options is List)
+        for (final o in options)
+          if (o case {'title': final String title}) title,
+    ],
+    emojis: {
+      ..._extractHtmlCustomEmojis(content),
+      for (final e in json['emojis'] as List? ?? const [])
+        if (e case {
+          'shortcode': final String shortcode,
+          'url': final String url,
+        })
+          shortcode: url,
+    },
+  );
+}
+
 /// サーバーが正規化して返したハッシュタグ (#1056)。`name` から `#` を除いた形。
 ///
 /// ⚠ `name` は**小文字へ正規化済み**（索引のため）。表示には使わない

@@ -5,9 +5,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../provider/account_manager_provider.dart';
 import '../../service/sentry_op_failure.dart';
 import '../../util/user_acct.dart';
+import '../widget/blocked_servers_view.dart';
 import 'user_list_screen.dart';
 
-/// ブロック / ミュート中のユーザー一覧 (#1039)。
+/// ブロック / ミュート中のユーザーとサーバーの一覧 (#1039 / #1455)。
 ///
 /// ⚠⚠ **ミュートは「相手が TL から出てこなくなる」操作なので、一覧が無いと
 /// 解除の導線が構造的に塞がる。**相手のプロフィールへ辿り着く手段が残らず、
@@ -21,17 +22,23 @@ class ModerationListScreen extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final adapter = ref.watch(currentAdapterProvider);
+    final account = ref.watch(currentAccountProvider);
+    final adapter = account?.adapter;
+    // サーバー単位（ドメインブロック / サーバーミュート・#1455）。
+    final servers = adapter is ServerBlockSupport
+        ? adapter as ServerBlockSupport
+        : null;
 
     return DefaultTabController(
-      length: 2,
+      length: servers == null ? 2 : 3,
       child: Scaffold(
         appBar: AppBar(
           title: const Text('ブロックとミュート'),
-          bottom: const TabBar(
+          bottom: TabBar(
             tabs: [
-              Tab(text: 'ブロック'),
-              Tab(text: 'ミュート'),
+              const Tab(text: 'ブロック'),
+              const Tab(text: 'ミュート'),
+              if (servers != null) const Tab(text: 'サーバー'),
             ],
           ),
         ),
@@ -47,6 +54,12 @@ class ModerationListScreen extends ConsumerWidget {
                     key: const ValueKey('mutes'),
                     kind: _ModerationKind.mute,
                   ),
+                  if (servers != null)
+                    BlockedServersView(
+                      key: ValueKey('servers:${account!.key.toStorageKey()}'),
+                      account: account,
+                      support: servers,
+                    ),
                 ],
               ),
       ),

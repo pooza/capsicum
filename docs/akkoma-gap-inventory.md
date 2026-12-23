@@ -98,8 +98,8 @@ router.ex の Akkoma 固有の名前空間と、Mastodon にない互換スコ�
 
 WebUI 基準で「やる側はあるが見る側が無い」（#991 の形）として出た。**Akkoma の段階 3 とは別に扱う。**
 
-- 編集履歴（`GET /api/v1/statuses/:id/history`）: 編集はできるが履歴を見られない
-- ドメインブロック（`/api/v1/domain_blocks`）: 関係の切断の通知は読むが、一覧と操作が無い
+- 編集履歴（`GET /api/v1/statuses/:id/history`）: 編集はできるが履歴を見られない → v2.19 で対応（#1454）
+- ドメインブロック（`/api/v1/domain_blocks`）: 関係の切断の通知は読むが、一覧と操作が無い → v2.19 で対応（#1455）
 - フォロワーを外す（`remove_from_followers`）・個人メモ（`note`）・おすすめユーザー（`suggestions`）
 
 ## 7. 決定と起票（2026-12-07 pooza）

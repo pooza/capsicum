@@ -31,6 +31,7 @@ import '../util/provider_scope_carrier.dart';
 import '../util/relative_time.dart';
 import '../util/scroll_thresholds.dart';
 import '../util/visible_timeline.dart';
+import '../widget/block_server_dialog.dart';
 import '../widget/bottom_safe_area.dart';
 import '../widget/content_parser.dart';
 import '../widget/emoji_text.dart';
@@ -1899,6 +1900,13 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen>
     ];
   }
 
+  /// サーバーごと遮れる相手なら、そのホスト (#1455)。自分のサーバーの人は null。
+  String? get _blockableHost {
+    final host = widget.user.host?.toLowerCase();
+    final own = ref.read(currentAccountProvider)?.key.host.toLowerCase();
+    return host == null || host.isEmpty || host == own ? null : host;
+  }
+
   /// 他人のプロフィールでフォロー / メニューボタンを返す。
   /// Wrap 内に並べる前提で、以前の Row(Expanded(...)) ではなく content-sized
   /// なボタンを返す。
@@ -2028,6 +2036,26 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen>
               await _confirmAndBlock(adapter);
             case 'unblock':
               _performAction(() => adapter.unblockUser(widget.user.id));
+            case 'block_server':
+              final account = ref.read(currentAccountProvider);
+              final host = _blockableHost;
+              if (account == null || host == null) return;
+              final blocked = await showBlockServerDialog(
+                context,
+                account: account,
+                support: account.adapter as ServerBlockSupport,
+                host: host,
+              );
+              if (blocked == null) return;
+              timelines.removePostsByUser(widget.user.id);
+              final verb = serverBlockVerb(
+                (account.adapter as ServerBlockSupport).serverBlockKind,
+              );
+              messenger.showSnackBar(
+                SnackBar(content: Text('$blocked を$verbしました')),
+              );
+              // フォロー関係が外れているので、ボタンの表示を合わせる。
+              if (mounted) await _loadRelationship();
             case 'report':
               await _confirmAndReportUser();
             case 'view_collections':
@@ -2089,6 +2117,15 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen>
           // 外れる。⚠ すでにブロックしているなら解除は出す（上の分岐）。
           else if (!isInfoBot)
             const PopupMenuItem(value: 'block', child: Text('ブロック')),
+          // サーバーごと遮る (#1455)。ほかのサーバーの人にだけ出す。
+          if (adapter case final ServerBlockSupport servers
+              when _blockableHost != null)
+            PopupMenuItem(
+              value: 'block_server',
+              child: Text(
+                '$_blockableHost を${serverBlockVerb(servers.serverBlockKind)}',
+              ),
+            ),
           // 通報はミュート / ブロックと同じ「相手への対処」なので隣に置く。
           // 投稿の長押しメニューにしか無く、プロフィールから辿れなかった (#998)。
           if (ref.read(currentAdapterProvider) is ReportSupport)

@@ -165,6 +165,9 @@ class MastodonAdapter extends DecentralizedBackendAdapter
         TimelineCacheSupport,
         MulukhiyaRepostSupport,
         TranslationSupport,
+        // 更新履歴 (#1454) とドメインブロック (#1455)。
+        EditHistorySupport,
+        ServerBlockSupport,
         MediaUpdateSupport,
         FilterSupport,
         // アカウントの削除でトークンを取り消す (#1401)。
@@ -2454,6 +2457,29 @@ class MastodonAdapter extends DecentralizedBackendAdapter
   @override
   Future<void> removeReaction(String postId, String emoji) =>
       client.deleteAkkomaReaction(postId, emoji);
+
+  @override
+  Future<List<PostRevision>> getPostRevisions(String postId) async => [
+    for (final json in await client.getStatusHistory(postId))
+      mastodonPostRevision(json),
+  ];
+
+  @override
+  ServerBlockKind get serverBlockKind => ServerBlockKind.block;
+
+  @override
+  Future<({List<String> hosts, String? nextCursor})> getBlockedServers({
+    String? cursor,
+  }) async {
+    final result = await client.getDomainBlocks(maxId: cursor);
+    return (hosts: result.domains, nextCursor: result.nextMaxId);
+  }
+
+  @override
+  Future<void> blockServer(String host) => client.blockDomain(host);
+
+  @override
+  Future<void> unblockServer(String host) => client.unblockDomain(host);
 
   /// Akkoma で、リアクションを付けた人 (#1449)。[type] はチップのキー
   /// （`:code:` / `:code@host:` / Unicode の絵文字）で、null なら全部。

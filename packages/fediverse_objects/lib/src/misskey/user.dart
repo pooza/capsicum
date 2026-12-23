@@ -39,6 +39,9 @@ class MisskeyUser {
   final List<Object>? mutedWords;
   @JsonKey(fromJson: _readMuteWords)
   final List<Object>? hardMutedWords;
+
+  /// ミュートしているサーバー (#1455)。`/api/i` だけが返す。
+  final List<String>? mutedInstances;
   final List<Map<String, dynamic>>? pinnedNotes;
   final List<Map<String, dynamic>>? avatarDecorations;
   final List<Map<String, dynamic>>? badgeRoles;
@@ -87,6 +90,7 @@ class MisskeyUser {
     this.emojis,
     this.mutedWords,
     this.hardMutedWords,
+    this.mutedInstances,
     this.pinnedNotes,
     this.avatarDecorations,
     this.badgeRoles,
