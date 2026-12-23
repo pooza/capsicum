@@ -1,8 +1,11 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:capsicum/src/service/store_update_checker.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+
+import 'support/dart_source.dart';
 
 /// #1416: ストア版の Windows / Android で、ストアに新しい版があれば知らせる。
 ///
@@ -328,7 +331,7 @@ void main() {
     test('ストアの名前を入れる', () {
       StoreUpdateChecker.platformOverride = TargetPlatform.android;
       expect(
-        StoreUpdateChecker.settingSubtitle,
+        StoreUpdateChecker.settingSubtitle(),
         'Google Play に新しいバージョンがあれば通知します',
       );
     });
@@ -336,7 +339,30 @@ void main() {
     test('⚠ 名前が無いビルドでも null と出さない', () {
       StoreUpdateChecker.platformOverride = TargetPlatform.linux;
       expect(StoreUpdateChecker.storeName, isNull, reason: '前提');
-      expect(StoreUpdateChecker.settingSubtitle, isNot(contains('null')));
+      expect(StoreUpdateChecker.settingSubtitle(), isNot(contains('null')));
+    });
+
+    test('直配のビルドは GitHub Releases と書く (#1473)', () {
+      expect(
+        StoreUpdateChecker.settingSubtitle(direct: true),
+        startsWith('GitHub Releases'),
+      );
+    });
+
+    test('⚠ 2 つの設定画面は、どちらもここの文言を出す (#1473)', () {
+      for (final path in const [
+        'lib/src/ui/screen/settings_screen.dart',
+        'lib/src/ui/screen/settings/desktop_settings_screen.dart',
+      ]) {
+        final source = maskComments(File(path).readAsStringSync());
+        expect(source, contains("Text('起動時に新しいバージョンを確認')"), reason: path);
+        expect(
+          source,
+          contains('StoreUpdateChecker.settingSubtitle()'),
+          reason: path,
+        );
+        expect(source, isNot(contains('があれば通知します')), reason: path);
+      }
     });
   });
 }

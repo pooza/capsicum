@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:capsicum_backends/capsicum_backends.dart' show ServerLinkGroup;
 import 'package:capsicum_core/capsicum_core.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show LogicalKeyboardKey;
@@ -7,6 +8,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:window_manager/window_manager.dart';
 
+import '../../constants.dart';
 import '../../model/account.dart';
 import '../../model/deck_column.dart';
 import '../../provider/account_manager_provider.dart';
@@ -14,6 +16,7 @@ import '../../provider/annual_report_provider.dart';
 import '../../provider/deck_provider.dart';
 import '../../provider/platform_providers.dart';
 import '../../provider/preferences_provider.dart';
+import '../../provider/server_links_provider.dart';
 import '../../provider/supporter_purchase_provider.dart';
 import '../../provider/timeline_provider.dart';
 import '../../service/resident_mode_service.dart';
@@ -25,6 +28,7 @@ import '../util/annual_report_link.dart';
 import '../util/deck_close_unlocked.dart';
 import '../util/deck_navigation.dart';
 import '../util/deck_tabs.dart';
+import '../util/launch_url_toast.dart';
 import '../util/provider_scope_carrier.dart';
 import 'desktop_menu_model.dart';
 import 'notification_filter_button.dart';
@@ -287,7 +291,7 @@ List<HomeNavItem> buildHomeNavItems(
         adapter is AnnualReportSupport &&
         annualReportVisible(
           ref
-              .watch(annualReportStateProvider(current.key.toStorageKey()))
+              .watch(annualReportStateProvider(annualReportKeyOf(current)))
               .valueOrNull,
         ))
       HomeNavItem(
@@ -356,7 +360,7 @@ List<HomeNavItem> buildHomeNavItems(
         onSelected: () => act(() => showFavoriteTags(timelineContext, ref)),
       ),
       HomeNavItem(
-        title: 'リンク',
+        title: kServerLinksLabel,
         icon: Icons.link,
         onSelected: () => act(() => showServerLinks(context, ref)),
       ),
@@ -543,6 +547,19 @@ List<MenuSubmenuEntry> buildDesktopMenuModel(
     watchAnnouncementsShownAsTab(ref, menuAccount, inDeck: inDeck),
   );
 
+  // ⚠ ほかの「移動」の項目と同じく、デッキ中はフォーカス中のカラムのアカウント。
+  // ブラウザで開くだけなので、アカウントは切り替えない。
+  final linksHost = menuAccount?.mulukhiya == null
+      ? null
+      : menuAccount?.key.host;
+  final serverLinks = linksHost == null
+      ? const <MenuEntry>[]
+      : serverLinkMenuEntries(
+          linksHost,
+          ref.watch(serverLinksProvider(linksHost)).valueOrNull ?? const [],
+          open: (uri) => unawaited(launchUrlOrToast(context, uri)),
+        );
+
   // 編集アクションは現在フォーカス中のフィールドへ intent を送る。フォーカスが
   // テキスト以外なら no-op（intent を処理する Action が無い）。
   void editAction(Intent intent) {
@@ -581,6 +598,16 @@ List<MenuSubmenuEntry> buildDesktopMenuModel(
             icon: Icons.volunteer_activism_outlined,
             onSelected: () => context.push('/settings/supporter'),
           ),
+        // ドロワーと同じ入口 (#1478)。
+        MenuActionEntry(
+          label: AppConstants.feedbackLabel,
+          icon: Icons.feedback_outlined,
+          onSelected: () => launchUrlOrToast(
+            context,
+            AppConstants.contactUrl,
+            mode: LaunchMode.externalApplication,
+          ),
+        ),
         const MenuGroupSeparator(),
         const MenuProvidedEntry(
           macType: PlatformProvidedMenuItemType.servicesSubmenu,
@@ -709,15 +736,20 @@ List<MenuSubmenuEntry> buildDesktopMenuModel(
           ),
         const MenuGroupSeparator(),
         for (final item in navItems.where((i) => i.title != '設定'))
-          MenuActionEntry(
-            label: item.title,
-            icon: item.icon,
-            badge: item.badge,
-            shortcut: item.shortcut,
-            // shortcut を持つナビ項目（検索 ⌘F 等）は in-window でも発火させる。
-            globalShortcut: item.shortcut != null,
-            onSelected: inMenuAccount(item.onSelected),
-          ),
+          // リンクは、押してシートを開く代わりに中身を直接並べる (#1466)。
+          // ⚠ 取れていない間と空のときは、これまでどおりシートを開く項目。
+          if (item.title == kServerLinksLabel && serverLinks.isNotEmpty)
+            MenuSubmenuEntry(label: kServerLinksLabel, children: serverLinks)
+          else
+            MenuActionEntry(
+              label: item.title,
+              icon: item.icon,
+              badge: item.badge,
+              shortcut: item.shortcut,
+              // shortcut を持つナビ項目（検索 ⌘F 等）は in-window でも発火させる。
+              globalShortcut: item.shortcut != null,
+              onSelected: inMenuAccount(item.onSelected),
+            ),
       ],
     ),
     if (accountState.accounts.isNotEmpty)
@@ -1028,6 +1060,36 @@ Future<void> showFavoriteTags(BuildContext context, WidgetRef ref) async {
   }
 }
 
+/// サーバーのリンク集（`links.json`）の呼び名。
+const kServerLinksLabel = 'リンク';
+
+/// リンク集の 1 件の行き先。`/` 始まりはサーバーの URL に補う。読めなければ null。
+Uri? serverLinkUri(String host, String href) =>
+    Uri.tryParse(href.startsWith('/') ? 'https://$host$href' : href);
+
+/// リンク集をメニューの項目にする (#1466)。
+///
+/// グループの名前は、押せない項目として見出しに置く。⚠ 区切り線だけに頼らない
+/// （Windows / Linux のメニューは区切り線を描かない）。
+List<MenuEntry> serverLinkMenuEntries(
+  String host,
+  List<ServerLinkGroup> groups, {
+  required void Function(Uri uri) open,
+}) => [
+  for (final (index, group) in groups.indexed) ...[
+    if (index > 0 && (group.title != null || groups[index - 1].title != null))
+      const MenuGroupSeparator(),
+    if (group.title case final title?) MenuActionEntry(label: title),
+    for (final link in group.links)
+      if (serverLinkUri(host, link.href) case final uri?)
+        MenuActionEntry(
+          label: link.body,
+          icon: Icons.open_in_new,
+          onSelected: () => open(uri),
+        ),
+  ],
+];
+
 Future<void> showServerLinks(BuildContext context, WidgetRef ref) async {
   final mulukhiya = ref.read(currentMulukhiyaProvider);
   final account = ref.read(currentAccountProvider);
@@ -1069,10 +1131,8 @@ Future<void> showServerLinks(BuildContext context, WidgetRef ref) async {
                 dense: true,
                 onTap: () {
                   Navigator.pop(context);
-                  final url = link.href.startsWith('/')
-                      ? Uri.parse('https://$host${link.href}')
-                      : Uri.parse(link.href);
-                  launchUrlSafely(url);
+                  final url = serverLinkUri(host, link.href);
+                  if (url != null) launchUrlSafely(url);
                 },
               ),
           ],

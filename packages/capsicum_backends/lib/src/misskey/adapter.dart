@@ -185,6 +185,8 @@ class MisskeyAdapter extends DecentralizedBackendAdapter
         MulukhiyaRepostSupport,
         ChatSupport,
         WordMuteSupport,
+        // サーバーミュート (#1455)。
+        ServerBlockSupport,
         // プライバシーとつながりやすさ (#1375)。
         PrivacySettingsSupport,
         // アカウントの削除でトークンを取り消す (#1401)。
@@ -342,6 +344,42 @@ class MisskeyAdapter extends DecentralizedBackendAdapter
     final user = await client.updateI(mutedWords: soft, hardMutedWords: hard);
     _mutedWords = user.mutedWords ?? [];
     _hardMutedWords = user.hardMutedWords ?? [];
+  }
+
+  @override
+  ServerBlockKind get serverBlockKind => ServerBlockKind.mute;
+
+  @override
+  Future<({List<String> hosts, String? nextCursor})> getBlockedServers({
+    String? cursor,
+  }) async => (hosts: await _mutedInstances(), nextCursor: null);
+
+  @override
+  Future<void> blockServer(String host) async {
+    final current = await _mutedInstances();
+    if (current.contains(host)) return;
+    await client.updateI(mutedInstances: [...current, host]);
+  }
+
+  @override
+  Future<void> unblockServer(String host) async {
+    final current = await _mutedInstances();
+    if (!current.contains(host)) return;
+    await client.updateI(
+      mutedInstances: [
+        for (final h in current)
+          if (h != host) h,
+      ],
+    );
+  }
+
+  /// ⚠⚠ `i/update` は全置換なので、変える直前に必ず取り直す（ほかの端末で
+  /// 足したものを消さない）。⚠ 項目が無い応答を空と読むと、1 件足しただけで
+  /// 残りを全部消すので、読めなかったことにする。
+  Future<List<String>> _mutedInstances() async {
+    final user = await client.getI();
+    return user.mutedInstances ??
+        (throw const FormatException('mutedInstances is missing'));
   }
 
   @override
@@ -1363,13 +1401,14 @@ class MisskeyAdapter extends DecentralizedBackendAdapter
   }
 
   /// [type] を渡すと特定の絵文字でリアクションしたユーザーのみを取得する。
+  @override
   Future<({List<User> users, String? nextCursor})> getReactedBy(
-    String noteId, {
+    String postId, {
     TimelineQuery? query,
     String? type,
   }) async {
     final reactions = await client.getNoteReactions(
-      noteId,
+      postId,
       untilId: query?.maxId,
       limit: query?.limit,
       type: type,

@@ -77,6 +77,7 @@ import '../widget/overflow_icon_row.dart';
 import '../widget/quick_chooser_sheet.dart';
 import '../widget/screen_menu.dart';
 import '../widget/server_badge.dart';
+import '../widget/stashed_drafts_sheet.dart';
 import 'annict_record_screen.dart';
 import 'drive_picker_screen.dart';
 import 'image_crop_screen.dart';
@@ -468,7 +469,7 @@ class ComposeScreen extends ConsumerStatefulWidget {
   /// 開いたらすぐ、再生中の曲を本文へ入れる（「ナウプレで新規投稿」・#1300）。
   ///
   /// ⚠ 保存済みの下書きは復元しない（入れたナウプレの上に載ると、どちらが本文か
-  /// 決まらなくなる。[hashtags] の枝と同じ理由）。
+  /// 決まらなくなる）。先にあった書きかけは、保存するときに退避する (#1480)。
   final bool insertNowPlaying;
 
   /// 返信がチャンネルの外に出るときの、押した場所のチャンネル名 (#1380)。
@@ -863,12 +864,26 @@ class _ComposeScreenState extends ConsumerState<ComposeScreen>
   // Quote approval policy (Mastodon 4.5+)
   String? _quoteApprovalPolicy;
 
-  /// Whether this compose session participates in draft auto-save.
+  /// この画面の入力を端末に自動保存するか。
   ///
-  /// True only for fresh compose sessions (no reply/quote/redraft/shared/
-  /// initial text). Replies and quotes are tied to a specific post and
-  /// can't be meaningfully restored from a text-only draft.
+  /// ⚠ **サーバーの下書きから開いたとき以外はすべて true** (#1480)。以前は
+  /// まっさらな新規投稿だけで、返信・引用・再編集・投稿バーから広げたときに書いた
+  /// 本文が黙って消えていた。置き場の分け方は [ComposeDraftStore]。
+  ///
+  /// サーバーの下書き (#174) は別の機能で、内容はサーバーに残っている。
   bool _draftAutoSave = false;
+
+  /// 開いた時点の入力 (#1480)。ここから何も変えていなければ保存しない。
+  late ComposeDraft _openingDraft;
+
+  /// 何も変えていなくても保存するか (#1480)。
+  ///
+  /// ⚠ 削除して再編集では、開いた時点で元の投稿がもう無い。変えずに閉じても、
+  /// 保存しなければ文面が失われる。
+  bool _saveUnchanged = false;
+
+  /// 退避してある、ほかの書きかけ (#1480)。
+  List<StashedComposeDraft> _stashedDrafts = const [];
   // ローカル自動保存の永続化 (#966)。「破棄したあとは書き戻さない」判定を
   // 含めてストア側が持つ。
   //
@@ -1029,11 +1044,28 @@ class _ComposeScreenState extends ConsumerState<ComposeScreen>
   @override
   void initState() {
     super.initState();
+    // 本文が入った状態で開いた新規投稿・再編集か (#1480)。先にあった書きかけを
+    // 上書きせず、最初に保存するときに退避する。
+    final seeded =
+        widget.redraft != null ||
+        (widget.replyTo == null &&
+            widget.quoteTo == null &&
+            (widget.sharedText != null ||
+                widget.initialText != null ||
+                widget.template != null ||
+                widget.insertNowPlaying));
     // スロットはアカウント別 (#964)。アカウント未確定（起動直後等）のときは
     // null を渡し、旧グローバルスロットのまま振る舞う。
     _draftStore = ComposeDraftStore(
       accountKey: ref.read(currentAccountProvider)?.key.toStorageKey(),
+      slot: ComposeDraftStore.slotFor(
+        replyToId: _inReplyToId,
+        quoteId: _quotedPost?.id,
+      ),
+      seeded: seeded,
     );
+    _draftAutoSave = widget.restoreDraft == null;
+    _saveUnchanged = widget.redraft != null;
     if (ref.read(currentMulukhiyaProvider)?.wordSuggestEnabled == true) {
       // 劇中ワード辞書を事前充填し、本文インライン補完の初回打鍵で取得待ちが
       // 出ないようにする (#687)。best-effort。
@@ -1163,9 +1195,9 @@ class _ComposeScreenState extends ConsumerState<ComposeScreen>
       _initSharedNowPlaying(widget.sharedText!);
       _applyAccountDefaults();
     } else if (widget.initialText != null || widget.hashtags.isNotEmpty) {
-      // ⚠⚠ **ハッシュタグもこの枝で処理する** (#1172)。下の「まっさらな新規投稿」の
-      // 枝は保存済みの下書きを復元するので、タグを置いた上に下書きが載ると
-      // どちらが本文か決まらなくなる。本文を種から作る枝はここに揃える。
+      // ⚠⚠ **ハッシュタグもこの枝で処理する** (#1172)。タグだけで開いたときは、
+      // 新規投稿の書きかけがあれば戻し、タグが無ければ足す (#1480・
+      // [restoredComposeBody])。
       _controller.value = initialComposeBody(
         widget.initialText,
         widget.hashtags,
@@ -1179,10 +1211,6 @@ class _ComposeScreenState extends ConsumerState<ComposeScreen>
       _applyAccountDefaults();
     } else {
       _applyAccountDefaults();
-      // Fresh compose: enable draft auto-save and try to restore the
-      // previously saved draft (if any).
-      _draftAutoSave = true;
-      _restoreDraft();
     }
     // ⚠ 下書きの復元（非同期）より前に控える。復元した中身は「開いたあとに
     // 書き足したもの」と同じ扱い。
@@ -1196,10 +1224,30 @@ class _ComposeScreenState extends ConsumerState<ComposeScreen>
       defaultSensitive: _defaultSensitive,
       defaultSpoilerField: _defaultSpoilerField,
     );
+    _openingDraft = _snapshotComposeDraft();
+    // 置き場から戻す (#966 / #1480)。
+    Future<void>? restoring;
+    if (_draftAutoSave) {
+      if (!seeded) {
+        restoring = _restoreDraft(_draftStore.restore);
+      } else if (widget.redraft == null && widget.initialText != null) {
+        // 投稿バーは打ちかけの本文を残しているので、同じ本文から書き進めた
+        // ものがあれば続きを出す。
+        final seed = widget.initialText!;
+        restoring = _restoreDraft(() => _draftStore.restoreContinuing(seed));
+      } else {
+        // 戻すものが無いので、保存を最初から許す。
+        _draftRestored = true;
+      }
+      if (_saveUnchanged) _scheduleDraftSave();
+      unawaited(_loadStashedDrafts());
+    }
     if (widget.insertNowPlaying) {
       // 「ナウプレで新規投稿」(#1300)。⚠ 取得は非同期で SnackBar も出すので、
       // フレームの後で行う。
-      WidgetsBinding.instance.addPostFrameCallback((_) {
+      WidgetsBinding.instance.addPostFrameCallback((_) async {
+        // ⚠ 書きかけを戻してから足す。逆だと、戻した本文がナウプレを消す。
+        await restoring;
         if (mounted) unawaited(_insertNowPlaying());
       });
     }
@@ -1680,9 +1728,16 @@ class _ComposeScreenState extends ConsumerState<ComposeScreen>
       // 復元で入った宛先も外す (#1264)。⚠ 復元前から居た人は残す。
       final keep = {...?before?.recipientIds};
       _recipients.removeWhere((id, _) => !keep.contains(id));
+      // 返信の復元で外れた宛先も戻す (#1480)。
+      for (final id in keep) {
+        _recipients.putIfAbsent(id, () => null);
+      }
       _draftRestoredNotice = false;
       _draftSavedAt = null;
     });
+    for (final entry in {..._recipients}.entries) {
+      if (entry.value == null) unawaited(_resolveRecipient(entry.key));
+    }
     // ⚠ **消去の完了を握っておく (Codex P2 / PR #1013)。**取消の直後に背面化
     // / 離脱すると、ライフサイクルと PopScope の保存がこの消去と**並行**に走る。
     // 消去は世代を進めてから全キーを消すので、間に入った保存の本文をそのまま
@@ -1719,7 +1774,7 @@ class _ComposeScreenState extends ConsumerState<ComposeScreen>
   /// ⚠ 戻している最中に空にすると、あとから `_restoreDraft` が本文・CW・宛先を
   /// 書き戻し、空にしたはずのフォームが元に戻る。条件は投稿の守り
   /// （`_submit` の「下書きを読み込んでいます」）と同じ —— `_draftAutoSave` を
-  /// 外すと、復元の走らない画面（返信・引用など）で永久に空にできなくなる。
+  /// 外すと、復元の走らない画面（サーバーの下書き）で永久に空にできなくなる。
   ///
   /// ⚠ ナウプレを挿入している最中も同じ（締めの Codex P2）。曲・ジャケットを
   /// 取りに行っている間に空にすると、あとから `_insertNowPlaying` が本文に
@@ -1828,10 +1883,13 @@ class _ComposeScreenState extends ConsumerState<ComposeScreen>
     for (final id in missingRecipients) {
       unawaited(_resolveRecipient(id));
     }
+    // ここからが「開いたとき」(#1480)。空にしたまま閉じても保存しない。
+    _saveUnchanged = false;
+    _openingDraft = _snapshotComposeDraft();
     // ⚠ 自動保存の下書きも消す。消さないと、閉じて開き直したときに消したはずの
-    // 文面が戻る。⚠ 自動保存しているまっさらな投稿だけ（「下書きを開く」と同じ
-    // 条件）。返信などはもともと保存しておらず、無条件に消すと別の下書きを
-    // 巻き添えにする。自動保存は止めない（この画面に留まるので・#1008）。
+    // 文面が戻る。⚠ まだ保存していない画面では、置き場にあるのは別の書きかけ
+    // なので消えない（[ComposeDraftStore.clear]）。自動保存は止めない（この画面に
+    // 留まるので・#1008）。
     if (_draftAutoSave) {
       _draftClearing = _clearDraft(discard: false);
       unawaited(_draftClearing);
@@ -1869,18 +1927,13 @@ class _ComposeScreenState extends ConsumerState<ComposeScreen>
     _draftDebounceTimer = null;
   }
 
-  /// Persist the current draft text and CW state to SharedPreferences.
-  ///
-  /// No-op for reply / quote / redraft / shared / initial-text sessions.
-  Future<void> _saveDraft() async {
-    if (!_draftAutoSave || !_draftRestored) return;
-    // **ストアへ渡す値は await をまたぐ前に確定させる。** 画面を離れる経路
-    // (#966) ではこの直後に State が dispose され、`_controller` も dispose
-    // 済みになる。await の後で読むと破棄済み ChangeNotifier に触れて落ちる。
-    // ⚠ **消去待ちより前で取る (Codex P2 / PR #1013)。**待ってから読むと、
-    // 離脱時保存が「待っている間に dispose された」で捨てられる — それが唯一の
-    // 保存機会なので、取消のあとに書いた本文がそのまま消える。
-    final draft = ComposeDraft(
+  /// いまの入力を [ComposeDraft] に写す。
+  ComposeDraft _snapshotComposeDraft() {
+    final hasInput =
+        _controller.text.isNotEmpty ||
+        _cwController.text.isNotEmpty ||
+        _attachments.isNotEmpty;
+    return ComposeDraft(
       text: _controller.text,
       cwText: _cwController.text,
       cwEnabled: _cwEnabled,
@@ -1900,11 +1953,39 @@ class _ComposeScreenState extends ConsumerState<ComposeScreen>
       localOnly: _localOnly,
       // ⚠ **何を自分で選んだか (#1195)。**これが空で本文も無ければ、ストアは
       // 「下書きなし」として消す（開いて閉じただけで残らない）。
-      chosen: _chosen,
+      //
+      // ⚠⚠ 削除して再編集では、元の投稿の設定を「選んだ」として持つ (#1480)。
+      // 印が無いと、戻したときに返信先やアカウントの既定の公開範囲になり、
+      // 元より広い範囲へ出る。
+      chosen: {
+        ..._chosen,
+        if (_saveUnchanged && hasInput) ...[
+          ComposeDraftStore.chosenScope,
+          ComposeDraftStore.chosenSensitive,
+          ComposeDraftStore.chosenLocalOnly,
+        ],
+      },
       // 指名の宛先 (#1264)。⚠ 公開範囲が指名でなくても持つ（範囲を切り替えても
       // 画面に残っているので、保存だけ落とすと指名へ戻したときに消える）。
       recipientIds: [..._recipients.keys],
     );
+  }
+
+  /// いまの入力を端末に保存する。サーバーの下書きから開いた画面では何もしない。
+  Future<void> _saveDraft() async {
+    if (!_draftAutoSave || !_draftRestored) return;
+    // **ストアへ渡す値は await をまたぐ前に確定させる。** 画面を離れる経路
+    // (#966) ではこの直後に State が dispose され、`_controller` も dispose
+    // 済みになる。await の後で読むと破棄済み ChangeNotifier に触れて落ちる。
+    // ⚠ **消去待ちより前で取る (Codex P2 / PR #1013)。**待ってから読むと、
+    // 離脱時保存が「待っている間に dispose された」で捨てられる — それが唯一の
+    // 保存機会なので、取消のあとに書いた本文がそのまま消える。
+    final snapshot = _snapshotComposeDraft();
+    // 開いたときのままなら、空として渡す (#1480)。ストアは空の下書きを書かない
+    // （前に保存したぶんがあれば消す）。
+    final draft = !_saveUnchanged && snapshot.sameInputAs(_openingDraft)
+        ? const ComposeDraft(text: '')
+        : snapshot;
 
     // 取消の消去と直列化する (Codex P2 / PR #1013)。並行に走ると、消去の
     // 全キー削除がいま保存した本文を消す。⚠ **消去の失敗はここで報告しない** —
@@ -1956,10 +2037,13 @@ class _ComposeScreenState extends ConsumerState<ComposeScreen>
       // latch したままにすると、この画面の「取消」で保存が復活したあとも
       // 赤字の「自動保存は停止中」を出し続ける（保存できているのに「されて
       // いない」と言う形で、#1012 が直した食い違いの逆向き）。
+      final first = _draftSavedAt == null;
       setState(() {
         _draftSavedAt = savedAt;
         _draftSuperseded = false;
       });
+      // 最初の保存で、先にあった書きかけを退避していることがある (#1480)。
+      if (first) unawaited(_loadStashedDrafts());
       return;
     }
     // ⚠ **世代ガードで弾かれたら表示を下ろす (#1012)。**別の画面がこのスロット
@@ -2005,14 +2089,83 @@ class _ComposeScreenState extends ConsumerState<ComposeScreen>
     );
   }
 
-  /// Restore a previously saved draft into the controllers.
-  Future<void> _restoreDraft() async {
+  /// 退避してある書きかけの一覧を読む (#1480)。新規投稿の画面だけ。
+  Future<void> _loadStashedDrafts() async {
+    if (_draftStore.slot != null) return;
+    try {
+      final drafts = await _draftStore.stashed(now: DateTime.now());
+      if (mounted) setState(() => _stashedDrafts = drafts);
+    } catch (e) {
+      debugLogException('capsicum: stashed drafts load failed', e);
+    }
+  }
+
+  /// 退避してある書きかけがあることの案内 (#1480)。
+  Widget _buildStashedBanner() {
+    return Align(
+      alignment: Alignment.centerLeft,
+      child: TextButton.icon(
+        key: const ValueKey('compose-stashed-drafts'),
+        onPressed: _sending ? null : _showStashedDrafts,
+        icon: const Icon(Icons.edit_note, size: 18),
+        label: Text('ほかの書きかけ ${_stashedDrafts.length} 件'),
+      ),
+    );
+  }
+
+  Future<void> _showStashedDrafts() async {
+    final slot = await showStashedDraftsSheet(
+      context,
+      drafts: _stashedDrafts,
+      onDelete: (slot) async {
+        await _draftStore.deleteStashed(slot);
+        await _loadStashedDrafts();
+      },
+    );
+    if (slot == null || !mounted || _sending) return;
+    try {
+      // ⚠ いまの入力を先に保存する。開き直すと、この画面の中身は失われる。
+      _cancelPendingDraftSave();
+      await _saveDraft();
+      final opened = await _draftStore.openStashed(slot, now: DateTime.now());
+      if (!mounted) return;
+      if (!opened) {
+        await _loadStashedDrafts();
+        return;
+      }
+    } catch (e, st) {
+      reportOpFailure(
+        tagKey: 'compose.op',
+        operation: 'draft_open_stashed',
+        error: e,
+        stackTrace: st,
+      );
+      if (mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(const SnackBar(content: Text('書きかけを開けませんでした')));
+      }
+      return;
+    }
+    // 戻し方を二重に書かないよう、新規投稿として開き直す（サーバーの下書きを
+    // 開くときと同じ・[_restoreDraftFromSheet]）。
+    context.pushReplacement(
+      '/compose',
+      extra: extraWithProviderScope(context, {
+        'channelId': ?widget.channelId,
+        'channelName': ?widget.channelName,
+      }),
+    );
+  }
+
+  /// 保存済みの書きかけを画面へ戻す。[read] は置き場の読み方。
+  Future<void> _restoreDraft(Future<ComposeDraft?> Function() read) async {
     final ComposeDraft? saved;
     try {
       // ⚠⚠ **上限を掛ける** (#1237)。投稿は復元が済むまで止めているので、
       // 返ってこないと**毎回「下書きを読み込んでいます」が出て投稿できない**。
       // 時間切れは下の catch へ落ち、ふつうの失敗と同じに扱う。
-      saved = await _draftStore.restore().timeout(_draftRestoreTimeout);
+      saved = await read().timeout(_draftRestoreTimeout);
     } catch (e, st) {
       _reportDraftRestoreFailure('restore', e, st);
       // 復元に失敗しても離脱時保存 (#966) は解禁する。ここで抜けると
@@ -2041,26 +2194,20 @@ class _ComposeScreenState extends ConsumerState<ComposeScreen>
 
     // 「取消」で戻せるよう、書き戻す前の状態を控える (#964)。復元は新規 compose
     // のたびに黙って走るので、意図しない復元を 1 タップで捨てられるようにする。
-    _draftBeforeRestore = ComposeDraft(
-      text: _controller.text,
-      cwText: _cwController.text,
-      cwEnabled: _cwEnabled,
-      scope: _scope,
-      sensitive: _sensitiveEnabled,
-      localOnly: _localOnly,
-      // ⚠ **控えにも印を入れる (#1195)。**取消で戻すときに使う。ここは復元の
-      // 直前なので、**たいてい空**（既定が入っているだけ）。
-      chosen: {..._chosen},
-      recipientIds: [..._recipients.keys],
-    );
+    // ⚠ 「選んだ」の印 (#1195) も入る。復元の直前なので、たいてい空。
+    _draftBeforeRestore = _snapshotComposeDraft();
 
-    if (saved.hasText) {
-      _controller.text = saved.text;
-      _controller.selection = TextSelection.collapsed(
-        offset: saved.text.length,
+    // 返信・引用の置き場 (#1480) では、保存したときの入力をそのまま戻す。
+    // ⚠ 新規投稿と違って開いた時点で本文・CW・宛先が入っているので、「あれば
+    // 戻す」だと、消した CW や外した宛先が生き返る。
+    final exact = _draftStore.slot != null;
+    if (exact || saved.hasText) {
+      _controller.value = restoredComposeBody(
+        saved.text,
+        exact ? const [] : widget.hashtags,
       );
     }
-    if (saved.cwText.isNotEmpty) {
+    if (exact || saved.cwText.isNotEmpty) {
       _cwController.text = saved.cwText;
     }
     // ⚠ 宛先を一覧で渡すサーバー（Misskey）だけ。Mastodon では保存もされないが、
@@ -2073,7 +2220,12 @@ class _ComposeScreenState extends ConsumerState<ComposeScreen>
           )
         : const <String>[];
     setState(() {
-      if (saved!.cwEnabled) _cwEnabled = true;
+      if (exact || saved!.cwEnabled) _cwEnabled = saved!.cwEnabled;
+      if (exact && _usesRecipientList) {
+        // ⚠ 外した宛先を戻さない。返信先の投稿者は外せないので残す。
+        final keep = {...saved.recipientIds, ?_lockedRecipientId};
+        _recipients.removeWhere((id, _) => !keep.contains(id));
+      }
       // 設定値も戻す (#964)。⚠ **scope が null なら触らない** — 旧スロット由来
       // （保存していなかった頃）で、既定値やアカウントの defaultScope を上書き
       // してしまう。
@@ -3801,13 +3953,10 @@ class _ComposeScreenState extends ConsumerState<ComposeScreen>
       );
       if (ok != true || !mounted) return;
     }
-    // ⚠ **fresh-compose セッションだけが対象**（投稿成功・サーバー下書き保存の
-    // 経路と同じ条件）。`pushReplacement` は pop を伴うので #966 の離脱時保存が
-    // 走り、「破棄します」と言った本文がローカルスロットへ書き戻る——これを
-    // 防ぐのがここの目的だが、reply/quote/redraft/share はそもそも autosave して
-    // いない（[_saveDraft] が入口で no-op）。無条件に消すと、**別のセッションで
-    // 保存されていた無関係の下書きを巻き添えにする**。[ComposeDraftStore.clear]
-    // は世代印も進めるので、重ねて開いている compose の離脱時保存まで無効化する。
+    // ⚠ `pushReplacement` は pop を伴うので #966 の離脱時保存が走り、「破棄します」と
+    // 言った本文が置き場へ書き戻る。先に消して止める。⚠ この画面がまだ保存して
+    // いなければ、置き場にある別の書きかけには触らない (#1480・
+    // [ComposeDraftStore.clear])。
     if (_draftAutoSave) {
       await _clearDraft();
     }
@@ -4449,8 +4598,6 @@ class _ComposeScreenState extends ConsumerState<ComposeScreen>
       // サーバーへ保存できたので、ローカルに自動保存された下書きは破棄する。
       // これをしないと、投稿成功経路（_clearDraft を呼ぶ）と非対称になり、
       // 次に素のコンポーズを開いたとき保存済みのはずの本文が再出現する。
-      // fresh-compose セッションのみが対象で、reply/quote/redraft/share は
-      // autosave していないため触らない（投稿経路と同じ条件）。
       if (_draftAutoSave) {
         await _clearDraft();
       }
@@ -4547,10 +4694,9 @@ class _ComposeScreenState extends ConsumerState<ComposeScreen>
     // 3 巡目・2026-10-06）。本文は添付より先に戻るので、その間に投稿すると
     // **本文だけが出て、直後の `_clearDraft` が添付の控えを消す**。
     //
-    // ⚠⚠ **`_draftAutoSave` を必ず条件に入れる。**下書きの復元が走るのは
-    // **新規の投稿画面だけ**（`initState`）で、返信・引用・テンプレート・
-    // 編集し直しでは `_draftRestored` は false のまま。条件から外すと、
-    // **それらの画面で永久に投稿できなくなる**。
+    // ⚠⚠ **`_draftAutoSave` を必ず条件に入れる。**サーバーの下書きから開いた
+    // 画面では復元が走らず、`_draftRestored` は false のまま。条件から外すと、
+    // **その画面で永久に投稿できなくなる**。
     if (_draftAutoSave && !_draftRestored) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
@@ -4716,10 +4862,9 @@ class _ComposeScreenState extends ConsumerState<ComposeScreen>
       // ⚠ **「過去の投稿も変わる」こと自体は仕様として受け入れ済み**
       // （`drive_support.dart` の doc）。直したのは**失敗したのに残る**ほう。
       await _syncDriveDescriptions(adapter, account);
-      // Posting succeeded — drop any persisted draft so it doesn't reappear
-      // the next time the user opens compose. Only applies to fresh-compose
-      // sessions; reply/quote/redraft/share flows never autosaved and must
-      // not touch an unrelated draft.
+      // 投稿できたので、この画面が保存した書きかけを消す。⚠ まだ保存していない
+      // 画面では、置き場にある別の書きかけには触らない (#1480・
+      // [ComposeDraftStore.clear])。
       if (_draftAutoSave) {
         await _clearDraft();
       }
@@ -5803,6 +5948,7 @@ class _ComposeScreenState extends ConsumerState<ComposeScreen>
                   // 復元したことの告知 (#964)。黙って本文を書き戻すと、目の前の
                   // 文字列が「前回の続き」なのか判別できない。1 タップで取り消せる。
                   if (_draftRestoredNotice) _buildRestoredBanner(context),
+                  if (_stashedDrafts.isNotEmpty) _buildStashedBanner(),
                   Expanded(
                     child: Stack(
                       children: [

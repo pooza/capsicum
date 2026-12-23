@@ -180,12 +180,14 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
 
   /// Akkoma のサーバーで、このサーバーのアカウントを既に持っているか (#1464)。
   ///
-  /// ⚠ 種別はセッションの復元で読んだもの（[knownSoftwareName]）。アカウントが
-  /// あれば読めているはず。⚠ `ref` を読むので、往復の前（`_login` の入口）と
-  /// `build` でだけ呼ぶ（#955）。
+  /// ⚠ 種別はセッションの復元で読んだもの（[knownSoftwareName]）。⚠ `ref` を読む
+  /// ので、ブラウザとの往復の前（`_login` で `startLogin` するより前）と `build`
+  /// でだけ呼ぶ（#955）。
   bool get _akkomaHostWithAccount =>
+      isAkkomaFamily(knownSoftwareName(widget.host)) && _hasAccountOnHost;
+
+  bool get _hasAccountOnHost =>
       _isMastodon &&
-      isAkkomaFamily(knownSoftwareName(widget.host)) &&
       ref
           .read(accountManagerProvider)
           .accounts
@@ -659,7 +661,11 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
       // ログアウトはセッションのトークンしか消さず、利用者は残る。新しい
       // client_id なら既存のトークンが無いので、ブラウザでログアウトしてあれば
       // ログインの欄が出る。
-      final reuseBlocked = _akkomaHostWithAccount;
+      // ⚠ 種別をまだ読めていないとき（復元の probe が終わる前）も使い回さない
+      // (#1473)。Mastodon だったとしても、登録が 1 回増えるだけで済む。
+      final reuseBlocked =
+          _hasAccountOnHost &&
+          (knownSoftwareName(widget.host) == null || _akkomaHostWithAccount);
       if (reuseBlocked) {
         _logLoginStep('client_creds.skip_akkoma_second_account');
       }

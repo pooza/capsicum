@@ -43,10 +43,16 @@ String filterActionHint(FilterAction action) => switch (action) {
 /// 事項 4）。Mastodon は「フィルター: 名前」、Misskey は題（「ワードミュート」
 /// 「ハードワードミュート」）だけ —— Misskey に「フィルター」の語は無い。
 ///
+/// Akkoma の「単語フィルタ」（akkoma-fe の設定の名前・#1462）だけなら、その名前
+/// だけを出す。「フィルター: 単語フィルタ」だと長音の有無が混ざって見える (#1473)。
+///
 /// ⚠ 投稿・通知・「すべての通知」の 3 か所がここを通る。文言を直すのはここだけ。
-String filterNoticeLabel(FilterVerdict verdict) => verdict.wordMute
-    ? verdict.title ?? 'ワードミュート'
-    : 'フィルター: ${verdict.title ?? "非表示"}';
+String filterNoticeLabel(FilterVerdict verdict) {
+  if (verdict.wordMute) return verdict.title ?? 'ワードミュート';
+  if (!verdict.webMuteWord) return 'フィルター: ${verdict.title ?? "非表示"}';
+  final title = verdict.title;
+  return title == null ? '単語フィルタ' : 'フィルター: $title（単語フィルタにも一致）';
+}
 
 /// フィルターの名前の上限（Mastodon の `CustomFilter` の検証と同じ）。
 const kFilterTitleMaxLength = 256;

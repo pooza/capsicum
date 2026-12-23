@@ -46,4 +46,21 @@ void main() {
     expect(verdict.wordMute, isFalse);
     expect(filterNoticeLabel(verdict), 'フィルター: ワードミュート、ネタバレ');
   });
+
+  test('Akkoma の単語フィルタは、その名前だけを出す (#1473)', () {
+    const muteWord = FilterMatch(action: FilterAction.warn, webMuteWord: true);
+    expect(
+      filterNoticeLabel(resolveFilterMatches(const [muteWord], null)!),
+      '単語フィルタ',
+    );
+    expect(
+      filterNoticeLabel(
+        resolveFilterMatches(const [
+          FilterMatch(action: FilterAction.warn, title: 'ネタバレ'),
+          muteWord,
+        ], null)!,
+      ),
+      'フィルター: ネタバレ（単語フィルタにも一致）',
+    );
+  });
 }

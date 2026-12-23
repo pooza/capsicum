@@ -772,7 +772,7 @@ void main() {
       final source = maskComments(
         read('lib/src/ui/screen/compose_screen.dart'),
       );
-      final start = source.indexOf('Future<void> _restoreDraft() async');
+      final start = source.indexOf('Future<void> _restoreDraft(');
       final end = source.indexOf('Future<void> _clearDraft(');
       expect(start, greaterThan(0));
       expect(end, greaterThan(start), reason: '本体を切り出せていない');
@@ -804,7 +804,7 @@ void main() {
       final source = maskComments(
         read('lib/src/ui/screen/compose_screen.dart'),
       );
-      final start = source.indexOf('Future<void> _restoreDraft() async');
+      final start = source.indexOf('Future<void> _restoreDraft(');
       final end = source.indexOf('Future<void> _clearDraft(');
       final restore = source.substring(start, end);
       final tryAt = restore.indexOf('resolveComposeDraftAttachments(');
@@ -829,8 +829,13 @@ void main() {
       expect(failure, contains('_draftRestored = true'));
 
       // 🔴 自動保存が、その控えを載せ直している。
-      final saveStart = source.indexOf('Future<void> _saveDraft() async');
-      final save = source.substring(saveStart, start);
+      // 保存値は `_snapshotComposeDraft` で組む (#1480)。
+      final saveStart = source.indexOf('ComposeDraft _snapshotComposeDraft()');
+      expect(saveStart, greaterThan(0));
+      final save = source.substring(
+        saveStart,
+        source.indexOf('Future<void> _saveDraft() async', saveStart),
+      );
       expect(save, contains('..._unrestoredDraftAttachments'));
       expect(
         save,
@@ -856,13 +861,13 @@ void main() {
       final head = source.substring(start, end);
 
       expect(head, contains('if (_draftAutoSave && !_draftRestored) {'));
-      // ⚠⚠ **`_draftAutoSave` 抜きで止めない。**下書きの復元は新規の投稿画面
-      // でしか走らないので、無条件に止めると**返信・引用・テンプレートで
-      // 永久に投稿できなくなる**。
+      // ⚠⚠ **`_draftAutoSave` 抜きで止めない。**サーバーの下書きから開いた
+      // 画面では復元が走らないので、無条件に止めると**その画面で永久に投稿
+      // できなくなる**。
       expect(
         RegExp(r'if \(!_draftRestored\)').hasMatch(head),
         isFalse,
-        reason: '⚠ 返信・引用の画面で投稿できなくなる',
+        reason: '⚠ サーバーの下書きから開いた画面で投稿できなくなる',
       );
       // 戻せなかった添付がある回は、確かめる。
       expect(head, contains('if (_unrestoredDraftAttachments.isNotEmpty) {'));
@@ -877,7 +882,7 @@ void main() {
       final source = maskComments(
         read('lib/src/ui/screen/compose_screen.dart'),
       );
-      final start = source.indexOf('Future<void> _restoreDraft() async');
+      final start = source.indexOf('Future<void> _restoreDraft(');
       final end = source.indexOf('Future<void> _clearDraft(');
       expect(start, greaterThan(0));
       expect(end, greaterThan(start), reason: '本体を切り出せていない');
@@ -912,14 +917,31 @@ void main() {
       expect(clear, contains('_draftClearEpoch++'));
     });
 
-    test('前提: 下書きの復元と自動保存は、新規の投稿画面でだけ有効になる', () {
+    // #1480 で、自動保存をサーバーの下書き以外のすべての開き方へ広げた。
+    // ⚠⚠ 有効にした画面では、必ず復元を走らせるか、その場で解禁する。どちらも
+    // 無い枝があると、上の門でその画面から永久に投稿できなくなる。
+    test('前提: 自動保存を有効にした画面は、復元するか、その場で解禁する', () {
       final source = maskComments(
         read('lib/src/ui/screen/compose_screen.dart'),
       );
       // ⚠ 有効にする箇所が増えたら、上の門の条件も見直す。
-      expect('_draftAutoSave = true'.allMatches(source), hasLength(1));
-      final at = source.indexOf('_draftAutoSave = true');
-      expect(source.substring(at, at + 80), contains('_restoreDraft();'));
+      expect(
+        RegExp(r'_draftAutoSave = (?!false)').allMatches(source),
+        hasLength(1),
+      );
+      expect(source, contains('_draftAutoSave = widget.restoreDraft == null;'));
+      final at = source.indexOf('Future<void>? restoring;');
+      expect(at, greaterThan(0));
+      final branch = source.substring(
+        at,
+        source.indexOf('_loadStashedDrafts()', at),
+      );
+      expect('restoring = _restoreDraft('.allMatches(branch), hasLength(2));
+      expect(
+        RegExp(r'\} else \{\s*_draftRestored = true;').hasMatch(branch),
+        isTrue,
+        reason: '⚠ 復元しない枝で解禁していない',
+      );
     });
 
     test('前提: 自動保存は `_draftRestored` を門にしている', () {

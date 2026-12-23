@@ -11,7 +11,10 @@ import 'package:mocktail/mocktail.dart';
 /// ここで固定する（寄せたときに取り違えると、両方の出し方で同時に壊れる）。
 class _Mastodon extends Mock implements MastodonAdapter {}
 
-class _Misskey extends Mock implements MisskeyAdapter {}
+class _Misskey extends Mock implements MisskeyAdapter {
+  @override
+  bool get supportsReactions => true;
+}
 
 class _Plain extends Mock implements DecentralizedBackendAdapter {}
 

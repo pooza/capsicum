@@ -50,6 +50,7 @@ import 'filter_scope.dart';
 import 'home_menu.dart' show pickFollowedChannel;
 import 'hover_users_overlay.dart';
 import 'inline_custom_emoji.dart';
+import 'post_revisions_sheet.dart';
 import 'post_touch_action_row.dart';
 import 'preview_card_widget.dart';
 import 'reaction_picker_sheet.dart';
@@ -737,13 +738,7 @@ class _PostTileState extends ConsumerState<PostTile> {
                                     const SizedBox(width: 2),
                                     _maybeDesktopTooltip(
                                       _editedTooltip(displayPost.editedAt!),
-                                      Icon(
-                                        Icons.edit,
-                                        size: 14,
-                                        color: Theme.of(
-                                          context,
-                                        ).textTheme.bodySmall?.color,
-                                      ),
+                                      _editedMark(context, displayPost),
                                     ),
                                   ],
                                 ],
@@ -1218,9 +1213,9 @@ class _PostTileState extends ConsumerState<PostTile> {
 
   void _toggleReaction(BuildContext context, String emoji) {
     final adapter = ref.read(currentAdapterProvider);
-    if (adapter == null || reactionSupportOf(adapter) == null) return;
+    final reactionAdapter = reactionSupportOf(adapter);
+    if (adapter == null || reactionAdapter == null) return;
 
-    final reactionAdapter = adapter as ReactionSupport;
     final targetPost = post.reblog ?? post;
     final messenger = ScaffoldMessenger.of(context);
     // ⚠ **クロージャの外で捕まえる**（#990 / #1064 と同じ理由）。closure が
@@ -1588,6 +1583,14 @@ class _PostTileState extends ConsumerState<PostTile> {
                         const SnackBar(content: Text('URL をコピーしました')),
                       );
                     },
+                  ),
+                // 更新履歴 (#1454)。編集された投稿にだけ出す。
+                if (canShowPostRevisions(adapter, targetPost))
+                  item(
+                    leading: const Icon(Icons.history),
+                    title: const Text('更新履歴を表示'),
+                    onSelected: () =>
+                        unawaited(showPostRevisions(context, ref, targetPost)),
                   ),
                 if (hashtags.isNotEmpty)
                   item(
@@ -1993,14 +1996,15 @@ class _PostTileState extends ConsumerState<PostTile> {
     // シートを開く前に捕まえる (#990)。`_showEmojiPicker` と同じ理由。
     final timeline = readVisibleTimelines(ref);
 
+    final reaction = reactionSupportOf(adapter);
     EmojiActionSheet.show(
       context: context,
       shortcode: shortcode,
       emojiUrl: emojiUrl,
-      onReact: reactionSupportOf(adapter) != null
+      onReact: adapter != null && reaction != null
           ? () => _runReactionAction(
               messenger,
-              adapter as BackendAdapter,
+              adapter,
               targetPost.id,
               // カスタム絵文字のタップも同じ判定を通す (#1044・Codex P1)。
               // ⚠ **host はシートを開く前に捕まえた `account` から取る**
@@ -2008,7 +2012,7 @@ class _PostTileState extends ConsumerState<PostTile> {
               // すると、シートが開いている間に TL が更新されてこのタイルが
               // dispose された場合に**投げて、リアクションが送信されないまま
               // 無言で消える**。
-              () => (adapter as ReactionSupport).addReaction(
+              () => reaction.addReaction(
                 targetPost.id,
                 effectiveReaction(
                   ':$shortcode:',
@@ -2034,12 +2038,12 @@ class _PostTileState extends ConsumerState<PostTile> {
     if (!mounted) return;
     final account = ref.read(currentAccountProvider);
     final adapter = account?.adapter;
-    if (reactionSupportOf(adapter) == null) return;
+    final reaction = reactionSupportOf(adapter);
+    if (adapter == null || reaction == null) return;
 
     final targetPost = post.reblog ?? post;
     final messenger = ScaffoldMessenger.of(context);
-    final backend = adapter as BackendAdapter;
-    final reaction = adapter as ReactionSupport;
+    final BackendAdapter backend = adapter;
     // ⚠ **シートを開く前に捕まえる** (#990)。onSelected はシートを pop した後に
     // 走るので、その間に背後の TL が更新されてこのタイルが dispose されていると、
     // 実行時の `readVisibleTimelines(ref)` が StateError を投げていた。しかも
@@ -2468,6 +2472,26 @@ class _PostTileState extends ConsumerState<PostTile> {
   ///
   /// ⚠ **相対日時表示のときも常に返す。**[_absoluteTimeTooltip] と違い、絶対日時
   /// を表示していても「いつ編集されたか」は画面に出ていないため省略できない。
+  /// 「編集済み」の印。押すと更新履歴を開く (#1454・開けないサーバーでは印だけ)。
+  Widget _editedMark(BuildContext context, Post displayPost) {
+    final icon = Icon(
+      Icons.edit,
+      size: 14,
+      color: Theme.of(context).textTheme.bodySmall?.color,
+    );
+    final adapter = ref.watch(currentAdapterProvider);
+    if (!canShowPostRevisions(adapter, displayPost)) return icon;
+    return Semantics(
+      button: true,
+      label: '更新履歴',
+      child: InkResponse(
+        radius: 16,
+        onTap: () => unawaited(showPostRevisions(context, ref, displayPost)),
+        child: icon,
+      ),
+    );
+  }
+
   String _editedTooltip(DateTime editedAt) =>
       '編集済み ${formatAbsoluteTime(editedAt)}';
 
@@ -2537,10 +2561,9 @@ class _CountChipState extends ConsumerState<_CountChip> with HoverUsersOverlay {
               .getFavouritedBy(post.id, query: q)
               .then((r) => r.users);
         }
-        if (adapter is MisskeyAdapter) {
-          return adapter.getReactedBy(post.id, query: q).then((r) => r.users);
-        }
-        return null;
+        return reactionSupportOf(
+          adapter,
+        )?.getReactedBy(post.id, query: q).then((r) => r.users);
     }
   }
 
@@ -2685,17 +2708,8 @@ class _ReactionChipState extends ConsumerState<_ReactionChip>
   @override
   Future<List<User>>? hoverFetch() {
     final adapter = ref.read(currentAdapterProvider);
-    final query = const TimelineQuery(
-      limit: HoverUsersOverlay.hoverMaxAvatars + 1,
-    );
-    if (adapter is MastodonAdapter && adapter.supportsReactions) {
-      return adapter
-          .getReactedBy(widget.post.id, type: widget.reactionKey, query: query)
-          .then((r) => r.users);
-    }
-    if (adapter is! MisskeyAdapter) return null;
-    return adapter
-        .getReactedBy(
+    return reactionSupportOf(adapter)
+        ?.getReactedBy(
           widget.post.id,
           type: widget.reactionKey,
           query: const TimelineQuery(
@@ -2795,16 +2809,12 @@ class _ReactionChipState extends ConsumerState<_ReactionChip>
 
   /// 長押し / 右クリックで出すリアクションチップのメニュー (#851)。
   /// リアクションの付与・解除、ショートコードのコピー、リアクションした人の
-  /// 一覧（Misskey のみ）を含む。タップのトグルはこのメニューと独立。
+  /// 一覧（Misskey と Akkoma）を含む。タップのトグルはこのメニューと独立。
   Future<void> _showChipMenu(BuildContext context) async {
     final adapter = ref.read(currentAdapterProvider);
     final messenger = ScaffoldMessenger.of(context);
     final copyText = _copyText;
     final canReact = reactionSupportOf(adapter) != null;
-    // 「リアクションした人」を取得できるのは Misskey と Akkoma（#1449）。
-    final canListReactors =
-        adapter is MisskeyAdapter ||
-        (adapter is MastodonAdapter && adapter.supportsReactions);
 
     await showModalBottomSheet(
       context: context,
@@ -2842,7 +2852,7 @@ class _ReactionChipState extends ConsumerState<_ReactionChip>
                 );
               },
             ),
-            if (canListReactors)
+            if (canReact)
               ListTile(
                 leading: const Icon(Icons.people_outline),
                 title: const Text('リアクションした人'),

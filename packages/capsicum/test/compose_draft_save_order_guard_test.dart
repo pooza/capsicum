@@ -36,7 +36,9 @@ void main() {
         .where((l) => !l.trimLeft().startsWith('//'))
         .toList(growable: false);
 
-    final snapshot = body.indexWhere((l) => l.contains('ComposeDraft('));
+    final snapshot = body.indexWhere(
+      (l) => l.contains('_snapshotComposeDraft()'),
+    );
     final firstAwait = body.indexWhere((l) => l.contains('await '));
     expect(snapshot, isNot(-1), reason: '保存値の組み立てを拾えていない');
     expect(firstAwait, isNot(-1), reason: 'await を拾えていない');

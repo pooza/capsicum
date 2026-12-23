@@ -457,6 +457,35 @@ class MastodonClient {
     return (accounts: accounts, nextMaxId: _parseLinkNextMaxId(response));
   }
 
+  /// GET /api/v1/domain_blocks (#1455)。要素はドメインの文字列だけ。
+  ///
+  /// ⚠ カーソルは関係レコードの id で、要素からは取れない（`Link` を使う）。
+  /// ⚠ Akkoma は全件を 1 回で返し、`Link` を付けない。
+  Future<({List<String> domains, String? nextMaxId})> getDomainBlocks({
+    String? maxId,
+  }) async {
+    final response = await dio.get(
+      '/api/v1/domain_blocks',
+      queryParameters: {'max_id': ?maxId, 'limit': 100},
+    );
+    return (
+      domains: (response.data as List).whereType<String>().toList(),
+      nextMaxId: _parseLinkNextMaxId(response),
+    );
+  }
+
+  Future<void> blockDomain(String domain) =>
+      dio.post('/api/v1/domain_blocks', data: {'domain': domain});
+
+  Future<void> unblockDomain(String domain) =>
+      dio.delete('/api/v1/domain_blocks', data: {'domain': domain});
+
+  /// GET /api/v1/statuses/:id/history (#1454)。古い順。
+  Future<List<Map<String, dynamic>>> getStatusHistory(String id) async {
+    final response = await dio.get('/api/v1/statuses/$id/history');
+    return (response.data as List).cast<Map<String, dynamic>>();
+  }
+
   /// GET /api/v1/statuses/:id/favourited_by
   Future<({List<MastodonAccount> accounts, String? nextMaxId})> getFavouritedBy(
     String id, {

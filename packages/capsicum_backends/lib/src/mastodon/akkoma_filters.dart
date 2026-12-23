@@ -41,15 +41,12 @@ class AkkomaV1Filter {
       expiresAt != null && !expiresAt!.isAfter(now);
 }
 
-/// 単語フィルタで当たったときの題 (#1462)。⚠ 当たった語そのものは見せない
-/// （畳んだタイルに出すと、隠したい語が見えてしまう）。
-const akkomaMuteWordTitle = '単語フィルタ';
-
 /// akkoma-fe の設定プロファイル（`GET /api/v1/akkoma/frontend_settings/
 /// pleroma-fe/:profile` の応答）から、単語フィルタを読む (#1462)。
 ///
 /// ⚠⚠ **API の約束が無い**（akkoma-fe の内部の状態をそのまま保存した形）。
-/// 形が違えば空を返す（黙って何もしない）。
+/// `settings` はあるのに `muteWords` が配列でなければ、保存の形が変わった合図
+/// として [AkkomaMuteWordsFormatException] を投げる (#1471)。それ以外の違いは空。
 ///
 /// - `muteWords`: 文字列の配列（空白だけの語は捨てる）
 /// - `hideFilteredStatuses` / `hideWordFilteredPosts`: どちらかが true なら
@@ -61,7 +58,7 @@ List<AkkomaV1Filter> parseAkkomaMuteWords(Object? json) {
   final settings = json['settings'];
   if (settings is! Map<String, dynamic>) return const [];
   final words = settings['muteWords'];
-  if (words is! List) return const [];
+  if (words is! List) throw AkkomaMuteWordsFormatException(words.runtimeType);
   final hide =
       settings['hideFilteredStatuses'] == true ||
       settings['hideWordFilteredPosts'] == true;
@@ -77,6 +74,18 @@ List<AkkomaV1Filter> parseAkkomaMuteWords(Object? json) {
   ];
 }
 
+/// akkoma-fe の設定に、単語フィルタの配列が無かった (#1471)。⚠ 設定の中身は
+/// 載せない（Sentry へ出る）。
+class AkkomaMuteWordsFormatException implements Exception {
+  const AkkomaMuteWordsFormatException(this.actual);
+
+  /// `muteWords` の型（無ければ `Null`）。
+  final Type actual;
+
+  @override
+  String toString() => 'AkkomaMuteWordsFormatException(muteWords: $actual)';
+}
+
 /// 単語フィルタの語を探す正規表現 (#1462)。akkoma-fe と同じく、部分一致・
 /// 大文字小文字を区別しない。`/…/` の形は正規表現として読む。⚠ 正規表現として
 /// 読めなければ、akkoma-fe（`config.js` の `parseMuteWords`）と同じく文字列として
@@ -90,14 +99,18 @@ final _muteWordPatterns = <String, RegExp?>{};
 
 RegExp? _compileMuteWord(String word) {
   if (word.length > 2 && word.startsWith('/') && word.endsWith('/')) {
-    try {
-      return RegExp(
-        word.substring(1, word.length - 1),
-        caseSensitive: false,
-        unicode: true,
-      );
-    } on FormatException {
-      // 文字列として当てる（下へ落ちる）。
+    // ⚠ akkoma-fe は u フラグ無しで読む。`/foo\-bar/` のような式は u フラグありだと
+    // 読めないので、無しでも読み直す (#1473)。
+    for (final unicode in const [true, false]) {
+      try {
+        return RegExp(
+          word.substring(1, word.length - 1),
+          caseSensitive: false,
+          unicode: unicode,
+        );
+      } on FormatException {
+        // 両方だめなら文字列として当てる（下へ落ちる）。
+      }
     }
   }
   return RegExp(RegExp.escape(word), caseSensitive: false, unicode: true);
@@ -168,8 +181,8 @@ final _unescape = HtmlUnescape();
 /// （サーバーが落とさなかった画面でも、利用者が「投稿ごと落とす」を選んだ語）。
 ///
 /// 単語フィルタ（[AkkomaV1Filter.muteWord]・#1462）は、[descriptions]（画像の
-/// 説明文）も照らし、適用先を問わず（`contexts: null`）、題は
-/// [akkomaMuteWordTitle] にする。⚠ 単語フィルタはいくつ当たっても 1 件にまとめる。
+/// 説明文）も照らし、適用先を問わず（`contexts: null`）、題を
+/// 付けずに印（[FilterMatch.webMuteWord]）だけを返す（当たった語は見せない）。⚠ 単語フィルタはいくつ当たっても 1 件にまとめる。
 List<FilterMatch> akkomaFilterMatches({
   required String content,
   String? spoilerText,
@@ -214,7 +227,7 @@ List<FilterMatch> akkomaFilterMatches({
   return [
     ...matches,
     if (muteWordAction != null)
-      FilterMatch(action: muteWordAction, title: akkomaMuteWordTitle),
+      FilterMatch(action: muteWordAction, webMuteWord: true),
   ];
 }
 

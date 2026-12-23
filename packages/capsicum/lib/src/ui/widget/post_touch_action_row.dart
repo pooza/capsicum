@@ -274,15 +274,15 @@ class PostTouchActionRow extends ConsumerWidget {
   void _showEmojiPicker(BuildContext context, WidgetRef ref) {
     final account = ref.read(currentAccountProvider);
     final adapter = account?.adapter;
-    if (account == null || reactionSupportOf(adapter) == null) return;
+    final reaction = reactionSupportOf(adapter);
+    if (account == null || adapter == null || reaction == null) return;
 
     final messenger = ScaffoldMessenger.of(context);
     // onSelected は遅延実行される。実行時点で currentAccountProvider が
     // 入れ替わっていても安全なよう、ここで確定した非 null 値をローカルへ退避し、
     // closure 内で `!` / `as` を再評価しない
     // （CAPSICUM-32 #739: closure 実行時の Null check operator クラッシュ対策）。
-    final backend = adapter as BackendAdapter;
-    final reaction = adapter as ReactionSupport;
+    final BackendAdapter backend = adapter;
     // ⚠ **シートを開く前に捕まえる** (#990)。onSelected はシートを pop した後に
     // 走るので、その間にこの行が dispose されていると実行時の解決が投げ、
     // リアクションが送信されないまま無言で消える（post_tile と同じ形）。

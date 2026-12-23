@@ -1,3 +1,4 @@
+import 'package:capsicum/src/constants.dart';
 import 'package:capsicum/src/model/account.dart';
 import 'package:capsicum/src/model/account_key.dart';
 import 'package:capsicum/src/provider/account_manager_provider.dart';
@@ -7,6 +8,7 @@ import 'package:capsicum/src/util/shared_preferences_cache.dart';
 import 'package:capsicum_backends/capsicum_backends.dart';
 import 'package:capsicum_core/capsicum_core.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
@@ -181,6 +183,43 @@ void main() {
       reason: 'ドロワーの項目は現在のアカウントのもの。一覧もそのアダプタで引いている',
     );
     expect(find.byType(Drawer), findsNothing, reason: 'ドロワーは閉じている');
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('「要望・不具合を送る」で、ドロワーを閉じて問い合わせフォームを開く (#1478)', (tester) async {
+    final launched = <String>[];
+    const channel = MethodChannel('plugins.flutter.io/url_launcher');
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, (
+      call,
+    ) async {
+      if (call.method == 'launch') {
+        launched.add((call.arguments as Map)['url'] as String);
+      }
+      return true;
+    });
+    addTearDown(
+      () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        channel,
+        null,
+      ),
+    );
+    await pumpDeck(tester);
+    await openDrawer(tester);
+
+    final entry = find.text(AppConstants.feedbackLabel);
+    await tester.scrollUntilVisible(
+      entry,
+      200,
+      scrollable: find.descendant(
+        of: find.byType(Drawer),
+        matching: find.byType(Scrollable),
+      ),
+    );
+    await tester.tap(entry);
+    await tester.pumpAndSettle();
+
+    expect(launched, [AppConstants.contactUrl.toString()]);
+    expect(find.byType(Drawer), findsNothing);
     expect(tester.takeException(), isNull);
   });
 

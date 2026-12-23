@@ -13,11 +13,13 @@ OV コード署名証明書 ([#534](https://github.com/pooza/capsicum/issues/534
 
 #### Windows 内部ベータ提出（他 OS の TestFlight / Play 内部トラック相当・[#797](https://github.com/pooza/capsicum/issues/797)）
 
+⚠⚠ **Windows の内部ベータは「やってはいけない」**（2026-08-05 pooza・2026-12-18 に「決まっている方針」「むしろやってはいけない側」と再確認）。**手で入れた MSIX や flight は、その機への本番の配布を遅らせる**（Store が更新の候補に出さない・固着する）。**Windows のネイティブ（C++）を触った版でも、製品版を出してから回収する。**提案もしない。⚠ 以下の A と B は、禁止に至った経緯の記録として残している（2026-12-18 の v2.18 で、この節を読んで「ネイティブを触ったので A を挟むか」と聞いてしまった）。
+
 製品版を Store へ submit する前に、**release ビルドを実機で検証する経路**。iOS の TestFlight / Android の Play 内部トラックに対応する。v1.43 で投げ銭（[#599](https://github.com/pooza/capsicum/issues/599)）を release ビルド検証なしで製品版提出した反省（軽量な検証経路が未確立だった）から手順化した。経路は A の 1 つだけ（B の package flight は使わない）。
 
-⚠⚠ **Store 版ではない MSIX は、よほどでなければ入れない**（2026-12-12 pooza）。手で入れた MSIX（自己署名）は Store 版と同じパッケージ名でも、**Store が自分の配った版と見なさず、更新の候補に出さない**。開発用の Windows がこれで **2.8.1 に取り残され**、誰も気付かないまま「Store 版の確かめに使えない機」になっていた（#1416）。入れてよいのは、**Windows のネイティブ（C++）を触った版を、リリース前に実機で確かめるしかないとき**だけ。⚠⚠ **入れたら、確かめ終わったその場で Store 版へ戻す**（下の「戻す手順」）。
+⚠⚠ **Store 版ではない MSIX は、よほどでなければ入れない**（2026-12-12 pooza）。手で入れた MSIX（自己署名）は Store 版と同じパッケージ名でも、**Store が自分の配った版と見なさず、更新の候補に出さない**。開発用の Windows がこれで **2.8.1 に取り残され**、誰も気付かないまま「Store 版の確かめに使えない機」になっていた（#1416）。⚠⚠ **入れない**（上の方針）。⚠⚠ **万一入っていたら、確かめ終わったその場で Store 版へ戻す**（下の「戻す手順」）。
 
-**A. CI artifact sideload（やむを得ないときだけ）** — Windows のネイティブを触った版を、リリース前に確かめるしかないとき。
+**A. CI artifact sideload — ⚠⚠ やってはいけない（記録のみ）。**
 
 CI（`windows-release.yml`）は tag 駆動に加え `packages/capsicum/windows/**` / `pubspec.yaml` 変更の **develop 向け** PR でも走り（⚠ main 向けのリリース PR では走らない・#1146。1.x の release ブランチは `gh workflow run windows-release.yml --repo pooza/capsicum --ref release/x.y.z` で回す）、署名済み `capsicum.msix` + `.cer` を `capsicum-msix` artifact として出す（保持 14 日）。これを取得して信頼ストア import + `Add-AppxPackage` するまでを [install-internal-beta.ps1](../../../distribution/windows/install-internal-beta.ps1) が 1 コマンドに畳んでいる（cert import と install に管理者権限が要るため自動昇格する）:
 
@@ -130,7 +132,7 @@ PFX は 5 年有効。**期限切れ・流出疑い・鍵管理ホスト退役�
 
 タグ駆動ビルドで draft Release に添付された `capsicum.msix` を Partner Center Web UI から手動で submission する。初回審査は 2026-05-20 通過、以降は同じ流れで毎リリース回す。
 
-> ⚠ Windows のネイティブを触った版だけ、提出の前に §「Windows 内部ベータ提出」の A で確かめる（**確かめたら Store 版へ戻す**）。それ以外は Store から入れた製品版で確かめる。#599 IAP も製品版で確かめる。
+> ⚠⚠ 提出の前に内部ベータを挟んではいけない（本番の配布が遅れる。Windows のネイティブを触った版も同じ・§「Windows 内部ベータ提出」の冒頭）。確かめは Store から入れた製品版で行う。#599 IAP も製品版で確かめる。
 
 1. **Partner Center にログイン**: <https://partner.microsoft.com/dashboard> → アプリ「capsicum」(`identity_name=9AFBB08E.capsicum` / `publisher_display_name=小石達也`)
 2. **新規 Submission を開始**

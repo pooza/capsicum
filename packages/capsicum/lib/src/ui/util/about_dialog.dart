@@ -30,7 +30,7 @@ Future<void> showAboutCapsicum(BuildContext context) async {
       const SizedBox(height: 8),
       _AboutLink(url: AppConstants.communityUrl, label: 'コミュニティ（PieFed）'),
       const SizedBox(height: 8),
-      _AboutLink(url: AppConstants.contactUrl, label: 'お問い合わせ'),
+      _AboutLink(url: AppConstants.contactUrl, label: 'お問い合わせ（要望・不具合）'),
       // 投げ銭（サポート）導線 (#853)。外部 URL ではなく /settings/supporter への
       // 内部遷移で、表示条件はドロワーと同じ [supporterEntryVisibleProvider]
       // （IAP 提供プラットフォーム＋ Web 支援を案内する Linux / #893）。

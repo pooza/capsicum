@@ -1,3 +1,6 @@
+import '../../model/timeline_query.dart';
+import '../../model/user.dart';
+
 /// 投稿に絵文字のリアクションを付けられる。
 ///
 /// - Misskey: いつでも
@@ -12,6 +15,13 @@ abstract mixin class ReactionSupport {
 
   Future<void> addReaction(String postId, String emoji);
   Future<void> removeReaction(String postId, String emoji);
+
+  /// リアクションを付けた人 (#1473)。[type] はチップのキーで、null なら全部。
+  Future<({List<User> users, String? nextCursor})> getReactedBy(
+    String postId, {
+    TimelineQuery? query,
+    String? type,
+  });
 }
 
 /// [adapter] でいまリアクションを付けられるなら、その [ReactionSupport] (#1449)。

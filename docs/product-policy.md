@@ -48,6 +48,8 @@ capsicum は「最新版を対象にする」方針で開発しており、UI �
 | お気に入り（Mastodon） | いいね（一覧は「いいねした投稿」） | 廃止語 | Mastodon 5.0（`status.like`・#1373）。⚠ **Misskey の「お気に入り」はブックマーク相当の別機能**で、Misskey の画面ではそのまま。呼び名は `favouriteLabelFrom`（`util/action_labels.dart`） |
 | ブックマーク（Mastodon） | 投稿を保存（一覧は「保存した投稿」） | 廃止語 | Mastodon 5.0（`status.save` / `column.saved_posts`・#1373）。「投稿」はモロヘイヤの投稿の呼び名に従う（キュアスタ！は「キュア！を保存」）。Misskey は「お気に入り」のまま。文言一式は `BookmarkLabels` |
 | リスト（Mastodon） | カスタムフィード | 廃止語 | Mastodon 5.0（`column.custom_feeds`・#1373）。Misskey は「リスト」のまま。⚠ フィルターの適用先の表示名は上流の ja.yml に揃える側で、5.0.0 でも「ホームおよびリスト」なので変えない。呼び名は `listLabelFrom` |
+| サーバー単位で遮る操作 | Mastodon / Akkoma は「サーバーをブロック」、Misskey は「サーバーをミュート」 | 混同回避 | 上流の呼び名（「サーバーをブロック」/「サーバーミュート」）に揃える。⚠ 強さが違う: ブロックはフォロー関係を外し、解除しても戻らない（#1455） |
+| 連合しない投稿の設定 | Akkoma は「ローカル限定」、Misskey は「ローカルのみ」 | 混同回避 | Akkoma では公開範囲の 1 つ（`visibility=local`・公開とだけ組み合わさる）、Misskey では公開範囲とは別のスイッチ（`localOnly`）。仕組みが違うので呼び名も分ける（#1458） |
 
 ⚠ **Mastodon 5.0 の用語は、版や種類で分けずに当てる**（2026-12-03 pooza・#1373）。4.7 の Mastodon と Akkoma（同じアダプタを通る）も新しい呼び名になる。⚠ **Mastodon の DM は「非公開の返信」のまま**にした —— 5.0 の Web のタブ名は「メッセージ」だが、5.0.0 の ja でも公開範囲は「非公開の返信」で上流の中で揺れており、Misskey のチャットの「メッセージ」とも重なるため。⚠ 代替テキストは、capsicum はもともと「説明 (ALT)」「画像の説明」と書いていて、5.0 の「画像の説明」とそろっている。訳がまだ無い用語（ローカル / 連合・ブロック / ミュートなど）は 4.7 のまま、後続の Issue で観測を続ける。
 
@@ -205,7 +207,7 @@ capsicum は Mastodon 本家および Misskey 本家の API に対して実装�
 
 自前のサーバー側に機能が要るときは、まずモロヘイヤでできないかを見て、できなければ自前のフォーク（[pooza/mastodon](https://github.com/pooza/mastodon) / [pooza/misskey](https://github.com/pooza/misskey)）で持つ。⚠ **Misskey の上流（misskey-dev）には期待せず、催促もしない**（2026-11-19 pooza）。上流の Issue は年単位で動かないことがある（例: 登録時の自動フォロー misskey-dev/misskey#12451 は 2023-11 から open → フォークの [pooza/misskey#467](https://github.com/pooza/misskey/issues/467) で持つ）。⚠ ただしフォークの変更は差分が上流への追従のたびに衝突しうるので、小さく保つ。
 
-Pleroma 系（Akkoma）も同じ線で扱う（[#1287](https://github.com/pooza/capsicum/issues/1287)）。probing で Mastodon 系と判定されるので、Mastodon 互換の API の範囲の差（`/api/v2/instance` が無いときに v1 から読む・使えない API を「使えない」と見せる、など）は吸収し、プッシュ通知も対応する（[#1390](https://github.com/pooza/capsicum/issues/1390)）。⚠ **Akkoma 固有の機能は、#1410 の棚卸しで決めた順に段階的に入れる**（2026-12-07 pooza）: v2.17 で Akkoma での不具合（公開範囲「ローカル限定」の誤読ほか）、v2.18 で絵文字リアクション一式、v2.19 で投稿の書式（MFM / Markdown）。Akkoma 形式の引用は Mastodon 互換の口で通っている。⚠ それまでの「当面やらない」は**恒久の方針ではなかった**（2026-11-17 pooza）。**段階的に Misskey 相当の機能を実装していきたい**意向があり、その頃には Akkoma 対応を積極的に謳う（アプリやサイトの「Mastodon / Misskey クライアント」の表現に Akkoma を加える）。＝ Akkoma は「フォークだから対応しない」側ではなく、**Mastodon / Misskey に次ぐ 3 つ目の系統として育てていく**対象。着手は段階ごとに Issue を起こしてから。段階 3（Akkoma 固有機能）の棚卸しは [akkoma-gap-inventory.md](akkoma-gap-inventory.md)（#1410・2026-12-07）。
+Pleroma 系（Akkoma）も同じ線で扱う（[#1287](https://github.com/pooza/capsicum/issues/1287)）。probing で Mastodon 系と判定されるので、Mastodon 互換の API の範囲の差（`/api/v2/instance` が無いときに v1 から読む・使えない API を「使えない」と見せる、など）は吸収し、プッシュ通知も対応する（[#1390](https://github.com/pooza/capsicum/issues/1390)）。⚠ **Akkoma 固有の機能は、#1410 の棚卸しで決めた順に段階的に入れる**（2026-12-07 pooza）: v2.17 で Akkoma での不具合（公開範囲「ローカル限定」の誤読ほか）、v2.18 で絵文字リアクション一式、v2.22 で投稿の書式（MFM / Markdown）。⚠ 余力で進めるのは新機能だけで、Akkoma での不具合は直近の枠で直す（2026-12-23）。Akkoma 形式の引用は Mastodon 互換の口で通っている。⚠ それまでの「当面やらない」は**恒久の方針ではなかった**（2026-11-17 pooza）。**段階的に Misskey 相当の機能を実装していきたい**意向があり、その頃には Akkoma 対応を積極的に謳う（アプリやサイトの「Mastodon / Misskey クライアント」の表現に Akkoma を加える）。＝ Akkoma は「フォークだから対応しない」側ではなく、**Mastodon / Misskey に次ぐ 3 つ目の系統として育てていく**対象。着手は段階ごとに Issue を起こしてから。段階 3（Akkoma 固有機能）の棚卸しは [akkoma-gap-inventory.md](akkoma-gap-inventory.md)（#1410・2026-12-07）。
 
 ### 機能不足時の通知
 
