@@ -567,12 +567,32 @@ PreviewCard? _parseCard(Map<String, dynamic>? card) {
   final url = card['url'] as String?;
   final title = card['title'] as String?;
   if (url == null || title == null || title.isEmpty) return null;
-  return PreviewCard(
+  final parsed = PreviewCard(
     url: url,
     title: title,
     description: card['description'] as String?,
     imageUrl: card['image'] as String?,
   );
+  return _isBlankXCard(parsed) ? null : parsed;
+}
+
+/// X が中身を返さず、題名が「X」だけになったカードか (#1476)。
+///
+/// X は、認めた一部のボット以外には OGP の無い空の外枠を返す。サーバーはそれを
+/// 「X」とだけ書かれたカードにして配るので、描かずに本文のリンクだけにする。
+///
+/// ⚠ 行き先が X のものに限る。ほかのサイトの題名だけのカードはこれまでどおり出す。
+/// ⚠ Misskey は題名だけのプレビューをもともと出さない（`fetchUrlPreview`）。
+bool _isBlankXCard(PreviewCard card) {
+  if (card.title.trim() != 'X') return false;
+  if (card.description?.trim().isNotEmpty ?? false) return false;
+  if (card.imageUrl?.isNotEmpty ?? false) return false;
+  final host = Uri.tryParse(card.url)?.host.toLowerCase();
+  if (host == null) return false;
+  return const [
+    'x.com',
+    'twitter.com',
+  ].any((domain) => host == domain || host.endsWith('.$domain'));
 }
 
 /// Status の `filtered[]` を、適用先つきの一致の一覧にする (#1289)。
