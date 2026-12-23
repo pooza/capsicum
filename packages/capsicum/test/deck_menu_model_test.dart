@@ -7,6 +7,7 @@ import 'package:capsicum/src/provider/account_manager_provider.dart';
 import 'package:capsicum/src/provider/deck_provider.dart';
 import 'package:capsicum/src/provider/platform_providers.dart';
 import 'package:capsicum/src/provider/preferences_provider.dart';
+import 'package:capsicum/src/provider/server_links_provider.dart';
 import 'package:capsicum/src/ui/widget/desktop_menu_model.dart';
 import 'package:capsicum/src/ui/widget/home_drawer.dart';
 import 'package:capsicum/src/ui/widget/home_menu.dart';
@@ -40,13 +41,19 @@ class _Adapter extends Mock implements DecentralizedBackendAdapter {
   AdapterCapabilities get capabilities => _Capabilities();
 }
 
-Account _account(String username) => Account(
+class _Mulukhiya extends Mock implements MulukhiyaService {
+  @override
+  bool get composeTemplatesEnabled => false;
+}
+
+Account _account(String username, {MulukhiyaService? mulukhiya}) => Account(
   key: AccountKey(
     type: BackendType.misskey,
     host: 'misskey.example',
     username: username,
   ),
   adapter: _Adapter(),
+  mulukhiya: mulukhiya,
   user: User(id: username, username: username, displayName: '$username さん'),
   userSecret: const UserSecret(accessToken: 'token'),
 );
@@ -82,6 +89,8 @@ void main() {
     void Function(ProviderContainer container)? onContainer,
     // カラム id → そのカラムのアカウントの username（既定は me・#1367）。
     Map<String, String> columnOwners = const {},
+    // null ならモロヘイヤの無いサーバー (#1466)。
+    List<ServerLinkGroup>? serverLinks,
   }) async {
     SharedPreferences.setMockInitialValues({
       'deck_columns': [
@@ -95,8 +104,12 @@ void main() {
     final container = ProviderContainer(
       overrides: [
         accountManagerProvider.overrideWith(
-          () => _TestAccountNotifier([for (final u in usernames) _account(u)]),
+          () => _TestAccountNotifier([
+            for (final u in usernames)
+              _account(u, mulukhiya: serverLinks == null ? null : _Mulukhiya()),
+          ]),
         ),
+        serverLinksProvider.overrideWith((ref, host) async => serverLinks!),
         nowPlayingResolverProvider.overrideWithValue(
           NowPlayingResolver([_FakeNowPlaying(available: nowPlayingAvailable)]),
         ),
@@ -159,6 +172,42 @@ void main() {
           .whereType<MenuSubmenuEntry>()
           .where((s) => s.label == label)
           .firstOrNull;
+
+  group('移動 > リンク (#1466)', () {
+    testWidgets('取れていれば、中身を並べたサブメニューにする', (tester) async {
+      final move = childrenOf(
+        await buildModel(
+          tester,
+          serverLinks: const [
+            ServerLinkGroup(
+              links: [ServerLink(href: '/about', body: '概要')],
+            ),
+          ],
+        ),
+        '移動',
+      );
+      expect(actionNamed(move, 'リンク'), isNull);
+      expect(
+        actionNamed(submenuNamed(move, 'リンク')!.children, '概要')?.onSelected,
+        isNotNull,
+      );
+    });
+
+    testWidgets('⚠ 空のとき（取れていないとき）は、シートを開く項目のまま', (tester) async {
+      final move = childrenOf(
+        await buildModel(tester, serverLinks: const []),
+        '移動',
+      );
+      expect(submenuNamed(move, 'リンク'), isNull);
+      expect(actionNamed(move, 'リンク')?.onSelected, isNotNull);
+    });
+
+    testWidgets('モロヘイヤの無いサーバーでは出さない', (tester) async {
+      final move = childrenOf(await buildModel(tester), '移動');
+      expect(submenuNamed(move, 'リンク'), isNull);
+      expect(actionNamed(move, 'リンク'), isNull);
+    });
+  });
 
   // #1346: デッキにはタブ帯が無いので、タブに加えていてもお知らせへ行けない。
   group('移動 > お知らせ', () {
