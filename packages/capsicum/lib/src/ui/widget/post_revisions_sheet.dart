@@ -103,13 +103,16 @@ class _PostRevisionsSheetState extends State<PostRevisionsSheet> {
                   const Divider(),
                   _RevisionView(
                     revision: revisions[i],
-                    label: i == 0
-                        ? '最初の投稿'
-                        : i == revisions.length - 1
+                    // ⚠ 1 件だけなら今の内容（以前の版が残っていない）。
+                    label: i == revisions.length - 1
                         ? '今の内容'
+                        : i == 0
+                        ? '最初の投稿'
                         : '$i 回目の更新',
                     fallbackHost: widget.fallbackHost,
                   ),
+                  if (revisions.length == 1)
+                    const Text('以前の内容は、このサーバーに残っていません。'),
                 ],
             ],
           );
@@ -196,7 +199,7 @@ class _RevisionViewState extends ConsumerState<_RevisionView> {
           Text.rich(_render(_cwSpans, cw, style, (r) => r.renderPlain(cw))),
           TextButton(
             onPressed: () => setState(() => _open = !_open),
-            child: Text(_open ? '隠す' : 'もっと見る'),
+            child: Text(_open ? '閉じる' : '続きを表示'),
           ),
         ],
         if (_open) ...[

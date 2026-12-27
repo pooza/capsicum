@@ -2468,10 +2468,6 @@ class _PostTileState extends ConsumerState<PostTile> {
     return formatAbsoluteTime(postedAt);
   }
 
-  /// 編集済みの印に添えるツールチップ (#1054)。
-  ///
-  /// ⚠ **相対日時表示のときも常に返す。**[_absoluteTimeTooltip] と違い、絶対日時
-  /// を表示していても「いつ編集されたか」は画面に出ていないため省略できない。
   /// 「編集済み」の印。押すと更新履歴を開く (#1454・開けないサーバーでは印だけ)。
   Widget _editedMark(BuildContext context, Post displayPost) {
     final icon = Icon(
@@ -2483,15 +2479,23 @@ class _PostTileState extends ConsumerState<PostTile> {
     if (!canShowPostRevisions(adapter, displayPost)) return icon;
     return Semantics(
       button: true,
-      label: '更新履歴',
+      label: '編集済み。更新履歴を表示',
       child: InkResponse(
         radius: 16,
         onTap: () => unawaited(showPostRevisions(context, ref, displayPost)),
-        child: icon,
+        // ⚠ 印の大きさのままだと 14px しか押せない。行の高さは変えずに広げる。
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
+          child: icon,
+        ),
       ),
     );
   }
 
+  /// 編集済みの印に添えるツールチップ (#1054)。
+  ///
+  /// ⚠ **相対日時表示のときも常に返す。**[_absoluteTimeTooltip] と違い、絶対日時
+  /// を表示していても「いつ編集されたか」は画面に出ていないため省略できない。
   String _editedTooltip(DateTime editedAt) =>
       '編集済み ${formatAbsoluteTime(editedAt)}';
 

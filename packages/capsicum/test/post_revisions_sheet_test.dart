@@ -56,9 +56,16 @@ void main() {
     await pump(tester, () async => [revision(1, '犯人は', cw: 'ネタバレ')]);
     expect(find.textContaining('ネタバレ', findRichText: true), findsOneWidget);
     expect(find.textContaining('犯人は', findRichText: true), findsNothing);
-    await tester.tap(find.text('もっと見る'));
+    await tester.tap(find.text('続きを表示'));
     await tester.pumpAndSettle();
     expect(find.textContaining('犯人は', findRichText: true), findsOneWidget);
+  });
+
+  testWidgets('1 件だけなら今の内容と出し、以前の版が無いことを伝える', (tester) async {
+    await pump(tester, () async => [revision(1, 'いち')]);
+    expect(find.textContaining('今の内容'), findsOneWidget);
+    expect(find.textContaining('最初の投稿'), findsNothing);
+    expect(find.text('以前の内容は、このサーバーに残っていません。'), findsOneWidget);
   });
 
   testWidgets('取れなかったら、その場で再試行できる', (tester) async {
