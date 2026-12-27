@@ -36,7 +36,6 @@ const _remaining = <String, int>{
   'lib/src/ui/util/about_dialog.dart': 1,
   'lib/src/ui/widget/content_parser.dart': 1,
   'lib/src/ui/widget/emoji_picker.dart': 1,
-  'lib/src/ui/widget/home_menu.dart': 1,
 };
 
 /// `launchUrlOrToast` 自身。ここだけは `launchUrlSafely` を呼ぶのが役目。
@@ -106,7 +105,7 @@ void main() {
     );
     expect(
       found.values.fold<int>(0, (a, b) => a + b),
-      17,
+      16,
       reason: '残りの総数。直したぶんだけ、ここも減らす',
     );
   });

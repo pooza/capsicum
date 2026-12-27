@@ -15,7 +15,9 @@ import 'support/source_files.dart';
 const _home =
     '../capsicum_core/lib/src/social/interfaces/reaction_support.dart';
 
-final _pattern = RegExp(r'\b(?:is!?|as)\s+ReactionSupport\b');
+final _pattern = RegExp(
+  r'\b(?:is!?|as|final|case)\s+ReactionSupport\b|\bReactionSupport\(',
+);
 
 bool checksReactionSupport(String source) =>
     _pattern.hasMatch(maskStrings(maskComments(source)));
@@ -46,6 +48,11 @@ void main() {
     expect(checksReactionSupport('if (a is ReactionSupport) {}'), isTrue);
     expect(checksReactionSupport('if (a is! ReactionSupport) {}'), isTrue);
     expect(checksReactionSupport('(a as ReactionSupport).x();'), isTrue);
+    expect(
+      checksReactionSupport('if (a case final ReactionSupport r) {}'),
+      isTrue,
+    );
+    expect(checksReactionSupport('ReactionSupport() => 1,'), isTrue);
     expect(checksReactionSupport('// a is ReactionSupport'), isFalse);
     expect(checksReactionSupport("log('a is ReactionSupport');"), isFalse);
     expect(checksReactionSupport('a is ReactionSupportX'), isFalse);

@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'support/dart_source.dart';
+import 'support/git_show.dart';
 
 /// #1473: Mastodon の adapter は、投稿の変換を `_toPost` に集める (#1461)。
 ///
@@ -10,9 +11,15 @@ import 'support/dart_source.dart';
 /// 直に呼ぶと渡し漏れて、Akkoma のフィルターがその画面だけ効かなくなる（v2.17 で
 /// 3 か所あった・e898b3bd）。
 ///
-/// ⚠ `toCapsicum(` はアカウントや添付の変換でも使う。投稿の変換と見るのは、
-/// 投稿の形（`status` / `s` / `MastodonStatus.fromJson(…)`）に対する呼び出しと、
-/// 投稿の変換だけが取る引数（`pinned:`）を渡す呼び出し。
+/// ⚠ `toCapsicum(` はアカウントや添付の変換でも使う。**投稿ではないと分かって
+/// いるもの**（[_notPost]）だけを除き、残りはすべて投稿の変換と見る。投稿らしい
+/// 名前を並べる形では、過去の 3 か所のうち `target.toCapsicum(host)` を逃した。
+final _notPost = RegExp(
+  r'^(?:account\??|a|t|n|g|l|list|media|'
+  r'\(await client\.createFeaturedTag\(name\)\)|'
+  r'Mastodon(?!Status)\w+\.fromJson\([\s\S]*\))$',
+);
+
 const _adapter = '../capsicum_backends/lib/src/mastodon/adapter.dart';
 
 /// [source] の `_toPost` の外にある、投稿の変換の呼び出し。
@@ -25,8 +32,7 @@ List<String> directPostConversions(String source) {
     final close = matchingCloseParen(masked, m.end - 1);
     final args = masked.substring(m.end, close);
     final isPost =
-        RegExp(r'^(?:status|s|\w*[sS]tatus)$').hasMatch(receiver) ||
-        receiver.startsWith('MastodonStatus') ||
+        !_notPost.hasMatch(receiver) ||
         topLevelArgumentValue(args, 'pinned') != null;
     // `_toPost` の本体は `=> status.toCapsicum(` の 1 か所。
     final head = before.substring(0, before.length - receiver.length);
@@ -75,12 +81,31 @@ void main() {
     expect(directPostConversions(source), isEmpty);
   });
 
+  test('⚠⚠ e898b3bd の直前のソースを食わせると、当時の 3 か所に当たる', () {
+    final old = gitShow(
+      'e898b3bd^:packages/capsicum_backends/lib/src/mastodon/adapter.dart',
+    );
+    if (old.exitCode != 0) {
+      markTestSkipped('e898b3bd が手元に無い（浅いクローン）');
+      return;
+    }
+    expect(
+      directPostConversions(old.stdout as String),
+      containsAll([
+        's.toCapsicum(host, pinned: true)',
+        contains('.toCapsicum(host)'),
+        'target.toCapsicum(host)',
+      ]),
+    );
+  });
+
   test('判定: 当てるべき形と、当ててはいけない形', () {
     for (final bad in const [
       'x.map((s) => s.toCapsicum(host));',
       'return status.toCapsicum(host, adminRoleIds: r);',
       'return MastodonStatus.fromJson(json).toCapsicum(host);',
       'return item.toCapsicum(host, pinned: true);',
+      'return target.toCapsicum(host);',
     ]) {
       expect(directPostConversions(bad), hasLength(1), reason: bad);
     }

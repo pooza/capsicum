@@ -1097,8 +1097,13 @@ Future<void> showServerLinks(BuildContext context, WidgetRef ref) async {
 
   final host = account.key.host;
   final groups = await mulukhiya.getLinks(host);
-  if (groups.isEmpty) return;
   if (!context.mounted) return;
+  if (groups.isEmpty) {
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(const SnackBar(content: Text('リンクを取得できませんでした')));
+    return;
+  }
 
   await showModalBottomSheet<void>(
     context: context,
@@ -1130,9 +1135,10 @@ Future<void> showServerLinks(BuildContext context, WidgetRef ref) async {
                 title: Text(link.body),
                 dense: true,
                 onTap: () {
-                  Navigator.pop(context);
                   final url = serverLinkUri(host, link.href);
-                  if (url != null) launchUrlSafely(url);
+                  // ⚠ 閉じる前に呼ぶ（失敗の知らせに context を使う）。
+                  if (url != null) unawaited(launchUrlOrToast(context, url));
+                  Navigator.pop(context);
                 },
               ),
           ],
