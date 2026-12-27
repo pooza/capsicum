@@ -1,6 +1,10 @@
+import 'dart:io';
+
 import 'package:capsicum/src/model/account.dart';
 import 'package:capsicum/src/model/account_key.dart';
 import 'package:capsicum/src/provider/account_manager_provider.dart';
+import 'package:capsicum/src/service/compose_draft_attachment.dart';
+import 'package:capsicum/src/service/compose_draft_store.dart';
 import 'package:capsicum/src/ui/screen/compose_screen.dart';
 import 'package:capsicum/src/ui/util/shortcode_warning_controller.dart';
 import 'package:capsicum/src/ui/widget/direct_recipients_row.dart';
@@ -284,5 +288,44 @@ void main() {
     await tester.tap(find.widgetWithText(TextButton, '削除'));
     await tester.pumpAndSettle();
     expect(find.textContaining('ほかの書きかけ'), findsNothing);
+  });
+
+  testWidgets('⚠⚠ 戻した添付を全部外して閉じたら、開き直しても戻らない', (tester) async {
+    final dir = Directory.systemTemp.createTempSync('compose_draft');
+    addTearDown(() => dir.deleteSync(recursive: true));
+    final file = File('${dir.path}/a.txt')..writeAsStringSync('a');
+    ComposeDraftStore store() =>
+        ComposeDraftStore(accountKey: account.key.toStorageKey());
+    await store().save(
+      ComposeDraft(
+        text: '本文',
+        attachmentCount: 1,
+        attachments: [ComposeDraftAttachment(path: file.path, name: 'a.txt')],
+      ),
+      now: DateTime.now(),
+    );
+
+    await start(tester);
+    await tester.runAsync(() async {
+      navigator.currentState!.push(
+        MaterialPageRoute<void>(builder: (_) => const ComposeScreen()),
+      );
+      await tester.pump();
+      await Future<void>.delayed(const Duration(milliseconds: 300));
+    });
+    await tester.pumpAndSettle();
+    final remove = find.descendant(
+      of: find.byType(ComposeScreen),
+      matching: find.byIcon(Icons.close),
+    );
+    expect(text(tester), '本文');
+    expect(remove, findsOneWidget, reason: '添付が戻っていない');
+    await tester.tap(remove);
+    await tester.pump();
+    await close(tester);
+
+    final saved = (await store().restore())!;
+    expect(saved.text, '本文');
+    expect(saved.attachmentCount, 0);
   });
 }

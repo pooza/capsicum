@@ -2388,9 +2388,11 @@ class _ComposeScreenState extends ConsumerState<ComposeScreen>
       // 「わかりづらい」のもう半分の原因だった。
       _draftRestoredNotice = true;
     });
-    // ⚠ 添付は、このあと戻る。添付のある書きかけは件数が変わるので、いつもどおり
-    // 保存し直す。
-    _restoredDraft = _snapshotComposeDraft();
+    // ⚠ 添付のある書きかけでは控えない。添付はこのあと戻るので、控えは 0 件に
+    // なり、全部外して閉じると「変えていない」と読んで、外した添付が復活する。
+    _restoredDraft = saved.attachmentCount == 0
+        ? _snapshotComposeDraft()
+        : null;
     for (final id in restoredRecipientIds) {
       unawaited(_resolveRecipient(id));
     }
