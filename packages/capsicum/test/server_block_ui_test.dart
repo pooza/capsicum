@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:capsicum/src/model/account.dart';
 import 'package:capsicum/src/model/account_key.dart';
 import 'package:capsicum/src/ui/widget/blocked_servers_view.dart';
@@ -18,6 +20,7 @@ class _Support with ServerBlockSupport {
   final List<List<String>> pages;
   final calls = <String>[];
   bool failBlock = false;
+  Completer<void>? blocking;
 
   @override
   Future<({List<String> hosts, String? nextCursor})> getBlockedServers({
@@ -33,6 +36,7 @@ class _Support with ServerBlockSupport {
   @override
   Future<void> blockServer(String host) async {
     calls.add('block $host');
+    await blocking?.future;
     if (failBlock) throw StateError('boom');
   }
 
@@ -124,5 +128,24 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.textContaining('フォロー'), findsNothing);
     expect(find.textContaining('ブロック'), findsNothing);
+  });
+
+  testWidgets('⚠⚠ 送信中は閉じられない（取り消したように見せない）', (tester) async {
+    final support = _Support(ServerBlockKind.block, [[]])
+      ..blocking = Completer<void>();
+    await pump(tester, support);
+    await tester.tap(find.text('サーバーをブロック'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), 'c.example');
+    await tester.tap(find.widgetWithText(TextButton, 'ブロック'));
+    await tester.pump();
+    await tester.tapAt(const Offset(5, 5));
+    await tester.tap(find.text('キャンセル'));
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.byType(AlertDialog), findsOneWidget);
+    support.blocking!.complete();
+    await tester.pumpAndSettle();
+    expect(find.byType(AlertDialog), findsNothing);
+    expect(find.text('c.example'), findsOneWidget);
   });
 }

@@ -2467,6 +2467,11 @@ class MastodonAdapter extends DecentralizedBackendAdapter
   @override
   ServerBlockKind get serverBlockKind => ServerBlockKind.block;
 
+  /// ⚠ Akkoma はフォロー関係を外さず、フォロー中の人は遮らない
+  /// （`User.blocks?`）。
+  @override
+  bool get serverBlockRemovesFollows => !_isAkkoma;
+
   @override
   Future<({List<String> hosts, String? nextCursor})> getBlockedServers({
     String? cursor,

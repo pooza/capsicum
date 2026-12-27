@@ -355,22 +355,35 @@ class MisskeyAdapter extends DecentralizedBackendAdapter
   }) async => (hosts: await _mutedInstances(), nextCursor: null);
 
   @override
-  Future<void> blockServer(String host) async {
-    final current = await _mutedInstances();
-    if (current.contains(host)) return;
-    await client.updateI(mutedInstances: [...current, host]);
-  }
+  Future<void> blockServer(String host) => _changeMutedInstances(
+    (current) => current.contains(host) ? null : [...current, host],
+  );
 
   @override
-  Future<void> unblockServer(String host) async {
-    final current = await _mutedInstances();
-    if (!current.contains(host)) return;
-    await client.updateI(
-      mutedInstances: [
-        for (final h in current)
-          if (h != host) h,
-      ],
-    );
+  Future<void> unblockServer(String host) => _changeMutedInstances(
+    (current) => current.contains(host)
+        ? [
+            for (final h in current)
+              if (h != host) h,
+          ]
+        : null,
+  );
+
+  Future<void> _mutedInstancesChange = Future<void>.value();
+
+  /// 一覧を [change] の結果に変える。null なら変えない。
+  ///
+  /// ⚠ 読んでから書き終えるまでを 1 件ずつにする。続けて解除すると、先の解除を
+  /// 後の書き込みが巻き戻すため。
+  Future<void> _changeMutedInstances(
+    List<String>? Function(List<String> current) change,
+  ) {
+    final result = _mutedInstancesChange.then((_) async {
+      final next = change(await _mutedInstances());
+      if (next != null) await client.updateI(mutedInstances: next);
+    });
+    _mutedInstancesChange = result.catchError((_) {});
+    return result;
   }
 
   /// ⚠⚠ `i/update` は全置換なので、変える直前に必ず取り直す（ほかの端末で

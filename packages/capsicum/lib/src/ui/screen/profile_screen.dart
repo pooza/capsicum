@@ -1902,9 +1902,9 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen>
 
   /// サーバーごと遮れる相手なら、そのホスト (#1455)。自分のサーバーの人は null。
   String? get _blockableHost {
-    final host = widget.user.host?.toLowerCase();
-    final own = ref.read(currentAccountProvider)?.key.host.toLowerCase();
-    return host == null || host.isEmpty || host == own ? null : host;
+    final host = normalizeServerHost(widget.user.host ?? '');
+    final own = ref.read(currentAccountProvider)?.key.host ?? '';
+    return host == normalizeServerHost(own) ? null : host;
   }
 
   /// 他人のプロフィールでフォロー / メニューボタンを返す。

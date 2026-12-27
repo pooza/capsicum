@@ -73,10 +73,24 @@ void main() {
   });
 
   group('Misskey のサーバーミュート', () {
-    Future<(MisskeyAdapter, _Stub)> build(List<String>? muted) async {
-      final stub = _Stub(
-        (_) => {'id': 'me', 'username': 'pooza', 'mutedInstances': ?muted},
-      );
+    Future<(MisskeyAdapter, _Stub)> build(
+      List<String>? muted, {
+      bool stateful = false,
+    }) async {
+      final original = muted;
+      var current = muted;
+      final stub = _Stub((request) {
+        if (stateful && request.path.endsWith('/api/i/update')) {
+          current = List<String>.from(
+            (request.data as Map)['mutedInstances'] as List,
+          );
+        }
+        return {
+          'id': 'me',
+          'username': 'pooza',
+          'mutedInstances': ?(stateful ? current : original),
+        };
+      });
       final adapter = await MisskeyAdapter.create('misskey.example');
       adapter.client.dio.httpClientAdapter = stub;
       return (adapter, stub);
@@ -100,6 +114,18 @@ void main() {
         ['b.example'],
       ]);
       expect(adapter.serverBlockKind, ServerBlockKind.mute);
+    });
+
+    test('⚠⚠ 続けて解除しても、先の解除を巻き戻さない', () async {
+      final (adapter, stub) = await build([
+        'a.example',
+        'b.example',
+      ], stateful: true);
+      await Future.wait([
+        adapter.unblockServer('a.example'),
+        adapter.unblockServer('b.example'),
+      ]);
+      expect(updates(stub).last, isEmpty);
     });
 
     test('すでに入っている・もう無いなら送らない', () async {
@@ -130,6 +156,10 @@ void main() {
       ('*.example.com', null),
       ('a.example b.example', null),
       ('.example.com', null),
+      ('bücher.example', 'xn--bcher-kva.example'),
+      ('日本語。jp', 'xn--wgv71a119e.jp'),
+      ('ドメイン名例.jp', 'xn--eckwd4c7cu47r2wf.jp'),
+      ('MajiでKoiする5秒前.jp', 'xn--majikoi5-783gue6qz075azm5e.jp'),
     ]) {
       expect(normalizeServerHost(input), host, reason: input);
     }

@@ -54,17 +54,13 @@ class _BlockedServersViewState extends State<BlockedServersView>
       final page = await widget.support.getBlockedServers(cursor: cursor);
       if (!mounted) return;
       setState(() {
-        if (cursor == null) {
-          _hosts.clear();
-          _released.clear();
-        }
         // 読んでいる間に自分で足したサーバーが、二重に並ばないようにする。
         _hosts.addAll(page.hosts.where((h) => !_hosts.contains(h)));
         _nextCursor = page.nextCursor;
         _loading = false;
       });
     } catch (e, st) {
-      _report('list_servers', e, st);
+      _report('list_servers', e, st, tagKey: 'moderation.list');
       if (!mounted) return;
       setState(() {
         _loading = false;
@@ -73,14 +69,18 @@ class _BlockedServersViewState extends State<BlockedServersView>
     }
   }
 
-  void _report(String operation, Object error, StackTrace stackTrace) =>
-      reportOpFailure(
-        tagKey: 'moderation.op',
-        operation: operation,
-        error: error,
-        stackTrace: stackTrace,
-        account: widget.account,
-      );
+  void _report(
+    String operation,
+    Object error,
+    StackTrace stackTrace, {
+    String tagKey = 'moderation.op',
+  }) => reportOpFailure(
+    tagKey: tagKey,
+    operation: operation,
+    error: error,
+    stackTrace: stackTrace,
+    account: widget.account,
+  );
 
   Future<void> _add() async {
     final messenger = ScaffoldMessenger.of(context);
