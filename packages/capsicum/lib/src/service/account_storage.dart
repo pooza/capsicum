@@ -23,7 +23,7 @@ import 'secure_storage_health.dart';
 /// plugin register race など、**次回以降なら読めるはず**の transient を表す。
 /// 呼び出し側はこれをログアウト（skip / drop）扱いにせず、オフライン保持して
 /// 再試行へ回す。恒久的な欠落（`getSecrets` が null を返すケース＝索引はあるが
-/// secret が本当に無い / 破損 delete 後）とは区別する。
+/// secret が本当に無い / 中身が壊れている）とは区別する。
 class TransientSecretUnavailableException implements Exception {
   final Object cause;
   const TransientSecretUnavailableException(this.cause);
@@ -161,7 +161,12 @@ class AccountStorage {
           '${sentrySafeAccountKey(accountKey)} (code=${e.code})',
           e,
         );
-        _reportOnce('secret:$accountKey:transient', e, st, code: e.code);
+        _reportOnce(
+          'secret:$accountKey:transient',
+          e,
+          st,
+          code: _platformCode(e),
+        );
         // secret は残っている。解錠後の再試行で読めるので transient (#959)。
         throw TransientSecretUnavailableException(e);
       }
@@ -171,7 +176,7 @@ class AccountStorage {
       // 再ログインが上書きする。消すと、その場で再ログインが要る。
       // Apple だけは「-25308 以外はもう読めない」とみなして消していたが、署名の
       // 違うビルドから読んだときのような、項目は無事な失敗もここに来る。
-      _keepSecretOnReadFailure(accountKey, e, st, code: e.code);
+      _keepSecretOnReadFailure(accountKey, e, st, code: _platformCode(e));
       throw TransientSecretUnavailableException(e);
     } catch (e, st) {
       // BadPaddingException etc. may bypass PlatformException wrapping
@@ -754,6 +759,11 @@ class AccountStorage {
     }
   }
 
+  /// 記録に使うエラーコード。Apple の実装は `code` に固定の文字列を入れ、
+  /// OSStatus は `details` に入れるので、数値があればそちらを使う。
+  static String _platformCode(PlatformException e) =>
+      e.details is int ? '${e.details}' : e.code;
+
   /// secret 読み取り失敗を per-process で 1 度だけ Sentry に送る。
   ///
   /// [code] は `PlatformException.code`（例: `-25308` 等のエラーコードであり
@@ -796,7 +806,11 @@ class AccountStorage {
         withScope: (code == null && accountKey == null)
             ? null
             : (scope) {
-                if (code != null) scope.setTag('secret.code', code);
+                if (code != null) {
+                  scope.setTag('secret.code', code);
+                  // コードごとに別の山にする（原因も対処も違う）。
+                  scope.fingerprint = ['{{ default }}', secretStoreTag, code];
+                }
                 if (parsed != null) {
                   scope.setTag('secret.host', parsed.host);
                   scope.setTag(

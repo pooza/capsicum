@@ -14,6 +14,22 @@ import 'package:flutter_test/flutter_test.dart';
 /// 要点は **未接続アカウントを `Account` にしない**こと — adapter もトークンも
 /// 無いので `List<Account>` の消費側は 1 箇所も触らずに済む。
 void main() {
+  test('⚠⚠ ログイン情報を読めないアカウントは、待つのも接続し直すのもできる (#1468)', () {
+    const offline = OfflineAccount(
+      key: AccountKey(
+        type: BackendType.mastodon,
+        host: 'mstdn.example',
+        username: 'alice',
+      ),
+      reason: OfflineAccountReason.secretUnreadable,
+    );
+    expect(offline.recoverableByRetry, isTrue);
+    expect(offline.canReconnect, isTrue);
+    // 読めたあとサーバーに届かなければ、ふつうの到達不能になる。
+    final read = offline.copyWith(reason: OfflineAccountReason.unreachable);
+    expect(read.canReconnect, isFalse);
+  });
+
   const key = AccountKey(
     type: BackendType.mastodon,
     host: 'mstdn.example',

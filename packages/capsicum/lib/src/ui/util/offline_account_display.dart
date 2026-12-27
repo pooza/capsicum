@@ -12,6 +12,9 @@ import '../../model/account_key.dart';
 /// 未接続アカウントの行に出す説明。タップで接続し直せることまで含める。
 const disconnectedAccountSubtitle = '未接続（タップで接続し直す）';
 
+/// ログイン情報を読み出せないアカウント (#1468) の行に出す説明。
+const unreadableAccountSubtitle = 'ログイン情報を読み出せません（タップで接続し直す）';
+
 /// 接続し直すためのログイン画面の行き先。
 ///
 /// ⚠ **ホストを埋めて開く。**移行直後にホスト名を打ち直させない（#967 の
@@ -40,6 +43,7 @@ typedef OfflineHomeCopy = ({String title, String heading, String? body});
 /// - [allNeedLogin]: 全件が未接続（トークンが無い・#967）。キーリングより優先
 ///   する（待っても戻らないので、接続し直しへ促す）
 /// - [keyringUnavailable] / [keyringLocked]: `SecureStorageHealth` の旗
+/// - [secretUnreadable]: ログイン情報を読み出せないアカウントがある (#1468)
 ///
 /// ⚠ 原因と次の一手の詳しい説明は、下に出る赤い枠（`_SecretServiceNotice`）が
 /// 持つ。ここで同じ文を繰り返さない。
@@ -55,6 +59,7 @@ OfflineHomeCopy offlineHomeCopy({
   required bool anyRetrying,
   required bool keyringUnavailable,
   required bool keyringLocked,
+  bool secretUnreadable = false,
 }) {
   if (allNeedLogin) {
     return (
@@ -85,6 +90,15 @@ OfflineHomeCopy offlineHomeCopy({
       heading: anyRetrying ? '読み出し中…' : '自動で再試行します',
       // 「アカウント情報は消えていません」は赤い枠が言う (#1403)。
       body: 'ログイン情報を読み出せれば、タイムラインへ戻ります。',
+    );
+  }
+  if (secretUnreadable) {
+    return (
+      title: 'ログイン情報を読み出せません',
+      heading: anyRetrying ? '読み出し中…' : '自動で再試行します',
+      body:
+          'アカウントは消えていません。しばらく待っても戻らないときは、'
+          '下のアカウントをタップして接続し直してください。',
     );
   }
   return (
