@@ -183,6 +183,9 @@ abstract mixin class FilterSupport {
   /// このサーバーで作れるフィルターの形 (#1445)。
   FilterShape get filterShape => FilterShape.mastodonV2;
 
+  /// Web の設定の「単語フィルタ」（akkoma-fe・#1462）も読めて、表示に当てているか。
+  bool get appliesMuteWords => false;
+
   /// すべてのフィルター（期限切れも含む）。
   Future<List<ServerFilter>> getFilters();
 

@@ -1,3 +1,4 @@
+import 'package:capsicum/src/constants.dart';
 import 'package:capsicum/src/model/account.dart';
 import 'package:capsicum/src/model/account_key.dart';
 import 'package:capsicum/src/platform/now_playing/now_playing_provider.dart';
@@ -6,6 +7,7 @@ import 'package:capsicum/src/provider/account_manager_provider.dart';
 import 'package:capsicum/src/provider/deck_provider.dart';
 import 'package:capsicum/src/provider/platform_providers.dart';
 import 'package:capsicum/src/provider/preferences_provider.dart';
+import 'package:capsicum/src/provider/server_links_provider.dart';
 import 'package:capsicum/src/ui/widget/desktop_menu_model.dart';
 import 'package:capsicum/src/ui/widget/home_drawer.dart';
 import 'package:capsicum/src/ui/widget/home_menu.dart';
@@ -39,13 +41,19 @@ class _Adapter extends Mock implements DecentralizedBackendAdapter {
   AdapterCapabilities get capabilities => _Capabilities();
 }
 
-Account _account(String username) => Account(
+class _Mulukhiya extends Mock implements MulukhiyaService {
+  @override
+  bool get composeTemplatesEnabled => false;
+}
+
+Account _account(String username, {MulukhiyaService? mulukhiya}) => Account(
   key: AccountKey(
     type: BackendType.misskey,
     host: 'misskey.example',
     username: username,
   ),
   adapter: _Adapter(),
+  mulukhiya: mulukhiya,
   user: User(id: username, username: username, displayName: '$username さん'),
   userSecret: const UserSecret(accessToken: 'token'),
 );
@@ -81,6 +89,8 @@ void main() {
     void Function(ProviderContainer container)? onContainer,
     // カラム id → そのカラムのアカウントの username（既定は me・#1367）。
     Map<String, String> columnOwners = const {},
+    // null ならモロヘイヤの無いサーバー (#1466)。
+    List<ServerLinkGroup>? serverLinks,
   }) async {
     SharedPreferences.setMockInitialValues({
       'deck_columns': [
@@ -94,8 +104,12 @@ void main() {
     final container = ProviderContainer(
       overrides: [
         accountManagerProvider.overrideWith(
-          () => _TestAccountNotifier([for (final u in usernames) _account(u)]),
+          () => _TestAccountNotifier([
+            for (final u in usernames)
+              _account(u, mulukhiya: serverLinks == null ? null : _Mulukhiya()),
+          ]),
         ),
+        serverLinksProvider.overrideWith((ref, host) async => serverLinks!),
         nowPlayingResolverProvider.overrideWithValue(
           NowPlayingResolver([_FakeNowPlaying(available: nowPlayingAvailable)]),
         ),
@@ -158,6 +172,42 @@ void main() {
           .whereType<MenuSubmenuEntry>()
           .where((s) => s.label == label)
           .firstOrNull;
+
+  group('移動 > リンク (#1466)', () {
+    testWidgets('取れていれば、中身を並べたサブメニューにする', (tester) async {
+      final move = childrenOf(
+        await buildModel(
+          tester,
+          serverLinks: const [
+            ServerLinkGroup(
+              links: [ServerLink(href: '/about', body: '概要')],
+            ),
+          ],
+        ),
+        '移動',
+      );
+      expect(actionNamed(move, 'リンク'), isNull);
+      expect(
+        actionNamed(submenuNamed(move, 'リンク')!.children, '概要')?.onSelected,
+        isNotNull,
+      );
+    });
+
+    testWidgets('⚠ 空のとき（取れていないとき）は、シートを開く項目のまま', (tester) async {
+      final move = childrenOf(
+        await buildModel(tester, serverLinks: const []),
+        '移動',
+      );
+      expect(submenuNamed(move, 'リンク'), isNull);
+      expect(actionNamed(move, 'リンク')?.onSelected, isNotNull);
+    });
+
+    testWidgets('モロヘイヤの無いサーバーでは出さない', (tester) async {
+      final move = childrenOf(await buildModel(tester), '移動');
+      expect(submenuNamed(move, 'リンク'), isNull);
+      expect(actionNamed(move, 'リンク'), isNull);
+    });
+  });
 
   // #1346: デッキにはタブ帯が無いので、タブに加えていてもお知らせへ行けない。
   group('移動 > お知らせ', () {
@@ -740,6 +790,41 @@ void main() {
 
     expect(model.map((m) => m.label), containsAll(['capsicum', '編集', '表示']));
   });
+
+  for (final inDeck in [false, true]) {
+    testWidgets('「要望・不具合を送る」が問い合わせフォームを開く (#1478・デッキ: $inDeck)', (
+      tester,
+    ) async {
+      final launched = <String>[];
+      const channel = MethodChannel('plugins.flutter.io/url_launcher');
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, (
+        call,
+      ) async {
+        if (call.method == 'launch') {
+          launched.add((call.arguments as Map)['url'] as String);
+        }
+        return true;
+      });
+      addTearDown(
+        () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+          channel,
+          null,
+        ),
+      );
+      final model = await buildModel(tester, inDeck: inDeck);
+
+      final entry = actionNamed(
+        childrenOf(model, 'capsicum'),
+        AppConstants.feedbackLabel,
+      );
+      expect(entry, isNotNull);
+      entry!.onSelected!();
+      await tester.pumpAndSettle();
+
+      expect(launched, [AppConstants.contactUrl.toString()]);
+      expect(tester.takeException(), isNull);
+    });
+  }
 }
 
 class _FakeNowPlaying implements NowPlayingProvider {

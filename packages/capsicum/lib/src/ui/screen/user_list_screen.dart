@@ -23,11 +23,15 @@ class UserListScreen extends StatelessWidget {
   /// 一覧が揃わないことがある投稿の出どころ (#1432)。null なら注記を出さない。
   final RemoteUserListOrigin? remoteOrigin;
 
+  /// 空のときの文言。null なら [UserListView] の既定。
+  final String? emptyMessage;
+
   const UserListScreen({
     super.key,
     required this.title,
     required this.fetcher,
     this.remoteOrigin,
+    this.emptyMessage,
   });
 
   @override
@@ -39,7 +43,10 @@ class UserListScreen extends StatelessWidget {
         label: title,
         origin: origin,
       ),
-      null => UserListView(fetcher: fetcher),
+      null => UserListView(
+        fetcher: fetcher,
+        emptyMessage: emptyMessage ?? UserListView.defaultEmptyMessage,
+      ),
     },
   );
 }
@@ -56,7 +63,9 @@ class UserListScreen extends StatelessWidget {
 class UserListView extends ConsumerWidget {
   final UserListFetcher fetcher;
 
-  /// 一覧が空のときの文言。既定は「ユーザーはいません」。
+  static const defaultEmptyMessage = 'ユーザーはいません';
+
+  /// 一覧が空のときの文言。
   final String emptyMessage;
 
   /// 各行の末尾に置く widget（解除ボタン等）。省略時は何も置かない。
@@ -71,7 +80,7 @@ class UserListView extends ConsumerWidget {
   const UserListView({
     super.key,
     required this.fetcher,
-    this.emptyMessage = 'ユーザーはいません',
+    this.emptyMessage = defaultEmptyMessage,
     this.trailingBuilder,
     this.footer,
     this.emptyPlaceholder,

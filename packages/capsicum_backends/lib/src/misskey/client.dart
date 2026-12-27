@@ -2014,6 +2014,7 @@ class MisskeyClient {
     bool? isExplorable,
     List<Object>? mutedWords,
     List<Object>? hardMutedWords,
+    List<String>? mutedInstances,
     List<Map<String, Object>>? avatarDecorations,
   }) async {
     final params = <String, dynamic>{
@@ -2029,6 +2030,8 @@ class MisskeyClient {
       // `List<String>`（キーワードの AND）か `String`（正規表現）。
       'mutedWords': ?mutedWords,
       'hardMutedWords': ?hardMutedWords,
+      // サーバーミュート (#1455)。⚠ これも全置換。
+      'mutedInstances': ?mutedInstances,
     };
     // Misskey rejects "" but accepts explicit null to clear a field.
     // null parameter = "not changing" (omit key), empty string = "clear" (send null value).

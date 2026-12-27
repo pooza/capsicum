@@ -14,6 +14,13 @@ class _Reacts implements ReactionSupport {
 
   @override
   Future<void> removeReaction(String postId, String emoji) async {}
+
+  @override
+  Future<({List<User> users, String? nextCursor})> getReactedBy(
+    String postId, {
+    TimelineQuery? query,
+    String? type,
+  }) async => (users: const <User>[], nextCursor: null);
 }
 
 /// #1449: プッシュの種類ごとのオン / オフの「リアクション」は Akkoma だけ。

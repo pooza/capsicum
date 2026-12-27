@@ -24,7 +24,7 @@ void main() {
     ).readAsStringSync().split('\n');
 
     final start = lines.indexWhere(
-      (l) => l.trimRight() == '  Future<void> _saveDraft() async {',
+      (l) => l.trimRight() == '  Future<bool> _saveDraft() async {',
     );
     expect(start, isNot(-1), reason: '_saveDraft を見つけられない。シグネチャが変わったらこのテストも直す');
     final end = lines.indexWhere((l) => l == '  }', start + 1);
@@ -36,7 +36,9 @@ void main() {
         .where((l) => !l.trimLeft().startsWith('//'))
         .toList(growable: false);
 
-    final snapshot = body.indexWhere((l) => l.contains('ComposeDraft('));
+    final snapshot = body.indexWhere(
+      (l) => l.contains('_snapshotComposeDraft()'),
+    );
     final firstAwait = body.indexWhere((l) => l.contains('await '));
     expect(snapshot, isNot(-1), reason: '保存値の組み立てを拾えていない');
     expect(firstAwait, isNot(-1), reason: 'await を拾えていない');

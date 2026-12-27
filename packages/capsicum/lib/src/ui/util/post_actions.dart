@@ -12,6 +12,7 @@ import '../../provider/account_manager_provider.dart';
 import '../../provider/server_config_provider.dart';
 import '../../util/action_labels.dart';
 import '../../util/exception_scrub.dart';
+import '../../util/latest_tap.dart';
 import '../widget/desktop_menu_model.dart';
 import 'post_action_error.dart';
 import 'visible_timeline.dart';
@@ -63,6 +64,10 @@ class PostActionRunner {
     this.onPostUpdated,
     this.onActionCompleted,
   });
+
+  /// リアクションの取り直しの順序 (#1472)。⚠ runner は操作のたびに作り直すので、
+  /// アカウントごとに 1 つのアダプターに結び付けて持つ。
+  static final _readbacks = Expando<ResponseOrder<String>>();
 
   final WidgetRef ref;
   final ScaffoldMessengerState messenger;
@@ -199,8 +204,12 @@ class PostActionRunner {
     // ここから先は**アクションが成立した後**。失敗しても成功として見せる。
     _notifyCompleted();
     messenger.showSnackBar(SnackBar(content: Text(successMessage)));
+    // ⚠ 素早く 2 つ付けると、先の取り直しが後から着いて、後に付けた分のチップを
+    // 消しうる（Akkoma は 1 人で複数付けられる・#1472）。古い応答は捨てる。
+    final canApply = (_readbacks[adapter] ??= ResponseOrder()).begin(postId);
     try {
-      timeline.updatePost(await adapter.getPostById(postId));
+      final updated = await adapter.getPostById(postId);
+      if (canApply()) timeline.updatePost(updated);
     } catch (e, st) {
       _reportQuietly('runReaction.readback', e, st, phase: '${phase}_readback');
     }

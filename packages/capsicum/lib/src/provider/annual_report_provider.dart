@@ -1,8 +1,11 @@
 import 'dart:async';
 
 import 'package:capsicum_core/capsicum_core.dart';
+import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../model/account.dart';
+import '../util/exception_scrub.dart';
 import 'account_manager_provider.dart';
 
 /// 年間まとめ（Wrapstodon）の年 (#1467)。
@@ -28,6 +31,13 @@ const annualReportStateTtl = Duration(hours: 6);
 /// 引けなかったとき（通信の失敗）に引き直すまでの間隔。
 const annualReportStateRetry = Duration(minutes: 10);
 
+/// [annualReportStateProvider] の鍵。
+typedef AnnualReportKey = ({String storageKey, int year});
+
+/// [account] の、いま出すべき年の鍵。
+AnnualReportKey annualReportKeyOf(Account account) =>
+    (storageKey: account.key.toStorageKey(), year: annualReportYear());
+
 /// [AnnualReportState] をアカウント（ストレージキー）ごとに引く (#1467)。
 ///
 /// ドロワーとメニューバーの「Wrapstodon」の項目の出し分けに使う。⚠ **null と
@@ -36,24 +46,35 @@ const annualReportStateRetry = Duration(minutes: 10);
 ///
 /// ⚠ ドロワーを開くたびには引かない（期間外の 11 か月も毎回 1 往復になる）。
 /// [annualReportStateTtl] ごとに引き直す。
+///
+/// ⚠ 鍵に年を含める ([AnnualReportKey]・#1473)。年が替わったとき、前の年の
+/// `available` を引き直しまでの間も出し続けないため。
 final annualReportStateProvider =
-    FutureProvider.family<AnnualReportState?, String>((ref, storageKey) async {
-      final account = ref
-          .read(accountManagerProvider)
-          .accounts
-          .where((a) => a.key.toStorageKey() == storageKey)
-          .firstOrNull;
-      final adapter = account?.adapter;
+    FutureProvider.family<AnnualReportState?, AnnualReportKey>((
+      ref,
+      key,
+    ) async {
+      final adapter = ref.watch(
+        accountManagerProvider.select(
+          (s) => s.accounts
+              .where((a) => a.key.toStorageKey() == key.storageKey)
+              .firstOrNull
+              ?.adapter,
+        ),
+      );
       if (adapter is! AnnualReportSupport) return null;
       final support = adapter as AnnualReportSupport;
 
       var ttl = annualReportStateTtl;
       AnnualReportState? state;
       try {
-        state = await support.getAnnualReportState(annualReportYear());
-      } catch (_) {
-        // 項目を出すかどうかの問い合わせなので、記録はしない（押したときの
-        // 失敗は開く側が記録する）。
+        state = await support.getAnnualReportState(key.year);
+      } catch (e) {
+        // 項目を出すかどうかの問い合わせなので、通信の失敗は記録しない（押した
+        // ときの失敗は開く側が記録する）。応答の形の違いなどは残す (#1473)。
+        if (e is! DioException) {
+          debugLogException('capsicum: annual report state failed', e);
+        }
         ttl = annualReportStateRetry;
       }
       final timer = Timer(ttl, ref.invalidateSelf);

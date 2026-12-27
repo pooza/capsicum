@@ -11,8 +11,11 @@ import '../../provider/preferences_provider.dart';
 import '../../provider/server_config_provider.dart';
 import '../../provider/supporter_purchase_provider.dart';
 import '../../provider/unread_badge_provider.dart';
+import '../../service/secure_storage_health.dart';
+import '../../url_helper.dart';
 import '../util/about_dialog.dart';
 import '../util/deck_navigation.dart';
+import '../util/launch_url_toast.dart';
 import '../util/mouse_drag_scroll_behavior.dart';
 import '../util/offline_account_display.dart';
 import 'emoji_text.dart';
@@ -275,6 +278,11 @@ Widget buildHomeDrawer(
               ...accountState.offlineAccounts.map((offline) {
                 final disabledColor = Theme.of(context).disabledColor;
                 final needsLogin = !offline.recoverableByRetry;
+                // ⚠ キーリングが使えない間は、接続し直しても保存できない。
+                final unreadable =
+                    !needsLogin &&
+                    offline.canReconnect &&
+                    !SecureStorageHealth.unavailable;
                 void reconnect() {
                   dismiss();
                   // ログイン先のサーバーを埋めた状態で開く。ユーザーが
@@ -296,6 +304,8 @@ Widget buildHomeDrawer(
                   subtitle: Text(
                     needsLogin
                         ? disconnectedAccountSubtitle
+                        : unreadable
+                        ? unreadableAccountSubtitle
                         : offline.retrying
                         ? '接続できません（再試行中…）'
                         : '接続できません（自動再試行中）',
@@ -316,7 +326,7 @@ Widget buildHomeDrawer(
                             dismiss();
                           },
                         ),
-                      if (needsLogin)
+                      if (needsLogin || unreadable)
                         IconButton(
                           icon: Icon(Icons.login, color: disabledColor),
                           tooltip: '接続し直す',
@@ -331,7 +341,7 @@ Widget buildHomeDrawer(
                     ],
                   ),
                   onTap: () {
-                    if (needsLogin) {
+                    if (needsLogin || unreadable) {
                       reconnect();
                       return;
                     }
@@ -392,6 +402,20 @@ Widget buildHomeDrawer(
                   context.push('/settings/supporter');
                 },
               ),
+            // 登録なしで要望を送れるフォームへの入口 (#1478)。全員に同じものを出す。
+            // アプリの中でやりとりできるようになったら (#1477)、行き先を差し替える。
+            ListTile(
+              leading: const Icon(Icons.feedback_outlined),
+              title: const Text(AppConstants.feedbackLabel),
+              onTap: () {
+                dismiss();
+                launchUrlOrToast(
+                  context,
+                  AppConstants.contactUrl,
+                  mode: LaunchMode.externalApplication,
+                );
+              },
+            ),
             ListTile(
               leading: const Icon(Icons.info_outline),
               title: const Text('capsicum について'),

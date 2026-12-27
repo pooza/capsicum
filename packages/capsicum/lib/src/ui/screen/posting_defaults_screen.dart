@@ -215,7 +215,7 @@ class _PostingDefaultsScreenState extends ConsumerState<PostingDefaultsScreen> {
                       SwitchListTile(
                         key: const ValueKey('posting-defaults-local-only'),
                         title: const Text('ローカルのみ'),
-                        subtitle: const Text('ほかのサーバーへは届けません。公開のときだけ選べます。'),
+                        subtitle: const Text('ほかのサーバーへは届けません。'),
                         value: _localOnly,
                         onChanged: localOnlyAllowedWith(adapter, _scope)
                             ? (value) => setState(() => _localOnly = value)

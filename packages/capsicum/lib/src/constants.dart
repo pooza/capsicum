@@ -108,6 +108,9 @@ class AppConstants {
     'https://capsicum.shrieker.net/preset-servers/',
   );
   static final contactUrl = Uri.parse('https://contact.capsicum.shrieker.net');
+
+  /// [contactUrl] を開く、ドロワーとメニューの項目名 (#1478)。登録なしで使える。
+  static const feedbackLabel = '要望・不具合を送る';
   static final communityUrl = Uri.parse('https://pf.korako.me/c/capsicum');
   static final termsUrl = Uri.parse('https://capsicum.shrieker.net/terms');
   static final privacyPolicyUrl = Uri.parse(

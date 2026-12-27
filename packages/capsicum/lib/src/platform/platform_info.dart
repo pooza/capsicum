@@ -197,42 +197,6 @@ bool get storesSecretsInSharedItem =>
 @visibleForTesting
 bool? debugSharedSecretItemOverride;
 
-/// secure storage の**読み取り失敗**から「permanent（もう二度と読めない）」を
-/// 判別できるプラットフォームか (#1104)。Apple 系（iOS / macOS）だけ true。
-///
-/// ⚠⚠ **false のプラットフォームで secret を delete してはいけない。**delete は
-/// 再ログインを強制する破壊的操作なので、**transient を permanent と誤判定した
-/// 瞬間にユーザーのアカウントが消える**。permanent を消し損ねても、再ログインが
-/// secret を上書きするので無害 —— **誤りのコストが対称でない。**
-///
-/// - **Apple (Keychain)**: `errSecInteractionNotAllowed` (-25308) のような
-///   **文書化された transient コード**が返るので、それ以外を permanent
-///   （再インストールで item が壊れた等）と見なせる
-/// - **Android (EncryptedSharedPreferences / Keystore)**: 起動時のロック中・
-///   Keystore 準備前・register race（transient）と、再インストールでの鍵再生成
-///   （permanent）が**同じ形で返る** (#730 / #731)
-/// - **Linux (libsecret)**: `PlatformException(Libsecret error, …)` という
-///   **粒度の粗い 1 種類**しか返らない。⚠ 実際に観測された
-///   `Failed to unlock the keyring` は**解錠に失敗しただけ＝定義上 transient**
-///   （解錠ダイアログのキャンセル / login keyring のパスワード不一致）なのに、
-///   従来はこれで secret を消していた（Sentry `CAPSICUM-53` / #1104）
-/// - **Windows (DPAPI)**: 同様に transient を名指しできない
-///
-/// storage 層に `Platform.isX` を直書きしない設計指針 (#650) に従い機能名で
-/// 公開する。
-bool get mayDeleteSecretOnReadFailure =>
-    debugMayDeleteSecretOnReadFailureOverride ??
-    (!kIsWeb && (Platform.isIOS || Platform.isMacOS));
-
-/// テスト用の差し替え口 (#1104)。
-///
-/// ⚠⚠ **分岐の両側をテストから踏めるようにするため必須。**#1085 で
-/// `Platform.isIOS || Platform.isMacOS` を直書きしたら、手元（macOS）で緑・
-/// CI（Linux）で赤になった。**ローカルの全数テストはプラットフォーム分岐の
-/// 検査にならない。**
-@visibleForTesting
-bool? debugMayDeleteSecretOnReadFailureOverride;
-
 /// secure storage の backend 名。Sentry の fingerprint 接尾辞に使う (#1104)。
 ///
 /// ⚠ **プラットフォーム名ではなく backend 名。**同じ「読めなかった」でも、

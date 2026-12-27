@@ -44,11 +44,16 @@ class FilterMatch {
   /// 決定済み事項 4・#1293）。
   final bool wordMute;
 
+  /// Akkoma の Web の設定の「単語フィルタ」か (#1462)。⚠ 題は付けない。呼び名は
+  /// アプリ側の `filterNoticeLabel` が決める (#1473)。
+  final bool webMuteWord;
+
   const FilterMatch({
     required this.action,
     this.title,
     this.contexts,
     this.wordMute = false,
+    this.webMuteWord = false,
   });
 
   bool appliesTo(FilterContext? context) =>
@@ -66,10 +71,15 @@ class FilterVerdict {
   /// 採ったものが**すべて** Misskey のワードミュートか（[FilterMatch.wordMute]）。
   final bool wordMute;
 
+  /// 採ったものに Akkoma の「単語フィルタ」が含まれるか
+  /// （[FilterMatch.webMuteWord]）。
+  final bool webMuteWord;
+
   const FilterVerdict({
     required this.action,
     this.title,
     this.wordMute = false,
+    this.webMuteWord = false,
   });
 }
 
@@ -108,5 +118,6 @@ FilterVerdict? resolveFilterMatches(
     action: action,
     title: titles.isEmpty ? null : titles.join('、'),
     wordMute: applied.every((m) => m.wordMute),
+    webMuteWord: applied.any((m) => m.webMuteWord),
   );
 }

@@ -17,11 +17,8 @@ import 'package:mocktail/mocktail.dart';
 /// ⚠⚠ **実発生している**（Sentry `CAPSICUM-53` / `release=capsicum@1.63.0+179`
 /// / `os=Linux` / 2026-09-08）。
 ///
-/// ⚠⚠ **このファイルの要点は「分岐の両側を踏むこと」。**#1085 で
-/// `Platform.isIOS || Platform.isMacOS` を直書きしたら手元（macOS）で緑・
-/// CI（Linux）で赤になった。**ローカルの全数テストはプラットフォーム分岐の
-/// 検査にならない**ので、`debugMayDeleteSecretOnReadFailureOverride` で
-/// 両側を固定する。
+/// ⚠⚠ #1468 で Apple も同じ扱いにした（以前は -25308 以外を「もう読めない」と
+/// みなして消していた）。消す経路はどのプラットフォームにも無い。
 class _MockSecureStorage extends Mock implements FlutterSecureStorage {}
 
 /// 実際に観測された例外（Sentry `CAPSICUM-53` と同じ形）。
@@ -38,13 +35,11 @@ void main() {
 
   tearDown(() {
     SecureStorageHealth.resetForTest();
-    debugMayDeleteSecretOnReadFailureOverride = null;
     debugSecretServiceOverride = null;
   });
 
-  group('permanent を判別できないプラットフォーム（Linux / Android / Windows）', () {
+  group('Linux / Android / Windows', () {
     setUp(() {
-      debugMayDeleteSecretOnReadFailureOverride = false;
       debugSecretServiceOverride = true;
     });
 
@@ -139,35 +134,32 @@ void main() {
     });
   });
 
-  group('permanent を判別できるプラットフォーム（Apple）', () {
+  group('Apple (#1468)', () {
     setUp(() {
-      debugMayDeleteSecretOnReadFailureOverride = true;
       debugSecretServiceOverride = false;
     });
 
-    test('⚠ 従来どおり、判別できない失敗は permanent として消す', () async {
-      // ⚠ **この歯が残っていることを確かめるのが目的。**#1104 の修正で
-      // 「どこでも消さない」にしてしまうと、Apple で本当に壊れた item が
-      // 残り続けて再ログインの導線が出なくなる。
-      final storage = _MockSecureStorage();
-      when(() => storage.read(key: any(named: 'key'))).thenThrow(
+    test('⚠⚠ 理由の分からない失敗でも消さない（署名の違うビルドから読んだ等）', () async {
+      for (final error in <Object>[
         PlatformException(
           code: 'Unexpected security result code',
-          message: 'Code: -25300, Message: Item not found.',
+          message: 'Code: -34018, Message: A required entitlement is missing.',
         ),
-      );
-      when(
-        () => storage.delete(key: any(named: 'key')),
-      ).thenAnswer((_) async {});
+        PlatformException(
+          code: 'Unexpected security result code',
+          message: 'Code: -25293, Message: The user name is not correct.',
+        ),
+        StateError('decrypt failed'),
+      ]) {
+        final storage = _MockSecureStorage();
+        when(() => storage.read(key: any(named: 'key'))).thenThrow(error);
 
-      final secrets = await AccountStorage(
-        storage,
-      ).getSecrets('mastodon://erin@mstdn.example');
-
-      expect(secrets, isNull);
-      verify(
-        () => storage.delete(key: 'secret_mastodon://erin@mstdn.example'),
-      ).called(1);
+        await expectLater(
+          AccountStorage(storage).getSecrets('mastodon://erin@mstdn.example'),
+          throwsA(isA<TransientSecretUnavailableException>()),
+        );
+        verifyNever(() => storage.delete(key: any(named: 'key')));
+      }
     });
 
     test('⚠ Keychain ロック (-25308) は Apple でも消さない（#531 の歯）', () async {
@@ -186,27 +178,6 @@ void main() {
       );
 
       verifyNever(() => storage.delete(key: any(named: 'key')));
-    });
-  });
-
-  group('⚠ 歯があることの確認（override 無しで既定値を踏む）', () {
-    test('既定では CI (Linux) / 実機 Linux は「消さない」側に居る', () {
-      // ⚠ **override を全部外して既定値そのものを見る。**override を渡す
-      // テストだけだと、`mayDeleteSecretOnReadFailure` の**既定の実装が
-      // 逆になっていても全部緑になる**。
-      debugMayDeleteSecretOnReadFailureOverride = null;
-      debugSecretServiceOverride = null;
-
-      expect(
-        mayDeleteSecretOnReadFailure,
-        isFalse,
-        reason:
-            'テストは Linux (CI) / macOS (手元) の両方で走る。⚠ macOS で '
-            'true になるのは正しいので、**この固定は Linux でしか意味を'
-            '持たない** — CI が本番の検査',
-        skip: !usesSecretService,
-      );
-      expect(secretStoreTag, 'libsecret', skip: !usesSecretService);
     });
   });
 }

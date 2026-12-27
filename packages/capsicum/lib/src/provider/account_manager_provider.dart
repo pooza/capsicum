@@ -15,6 +15,7 @@ import '../model/account_key.dart';
 import '../model/offline_account.dart';
 import '../preset_servers.dart';
 import '../service/account_storage.dart';
+import '../service/akkoma_filter_report.dart';
 import '../service/annict_draft_store.dart';
 import '../service/background_notification_service.dart';
 import '../service/compose_draft_store.dart';
@@ -1041,7 +1042,14 @@ class AccountManagerNotifier extends Notifier<AccountManagerState> {
 
     // secret が一過性で読めなかったアカウントもオフライン保持へ加える (#959)。
     // これで hasSession が true になり /server へ引き戻されなくなる。
-    offline.addAll(transientOffline.map((key) => OfflineAccount(key: key)));
+    offline.addAll(
+      transientOffline.map(
+        (key) => OfflineAccount(
+          key: key,
+          reason: OfflineAccountReason.secretUnreadable,
+        ),
+      ),
+    );
 
     // secret が消えたアカウントは「未接続」として並べる (#967)。⚠ **これは
     // 背景リトライの対象にしない**。トークンが無いので probe を組み立てられず、
@@ -1233,14 +1241,10 @@ class AccountManagerNotifier extends Notifier<AccountManagerState> {
     // 分からずに抜けている。⚠ タイムラインより先（アカウントを state に入れる前）。
     if (adapter is MastodonAdapter) {
       await adapter.ensureClientFilters();
-      final filtersError = adapter.clientFiltersError;
-      if (filtersError != null) {
-        debugLogException(
-          'capsicum: restoreSessions: Akkoma filters failed for '
-          '${sentrySafeAccountKey(keyStr)}',
-          filtersError,
-        );
-      }
+      reportAkkomaFilterErrors(
+        adapter,
+        'restoreSessions ${sentrySafeAccountKey(keyStr)}',
+      );
     }
 
     final account = Account(
@@ -1326,11 +1330,15 @@ class AccountManagerNotifier extends Notifier<AccountManagerState> {
   /// 背景再試行が打ち切りを持たなくなったので、いまは **「この瞬間 probe が
   /// 走っている」** を表す（周回の合間は false）。UI の「再試行中…」/「接続を
   /// 待っています」はこの粒度で出し分ける。
-  void _markOfflineRetrying(AccountKey key, bool retrying) {
+  void _markOfflineRetrying(
+    AccountKey key,
+    bool retrying, {
+    OfflineAccountReason? reason,
+  }) {
     final idx = state.offlineAccounts.indexWhere((o) => o.key == key);
     if (idx < 0) return;
     final updated = [...state.offlineAccounts];
-    updated[idx] = updated[idx].copyWith(retrying: retrying);
+    updated[idx] = updated[idx].copyWith(retrying: retrying, reason: reason);
     state = state.copyWith(offlineAccounts: updated);
   }
 
@@ -1581,7 +1589,11 @@ class AccountManagerNotifier extends Notifier<AccountManagerState> {
         // まだ読めない（ロック継続中）。drop せず offline のまま次の契機
         // （resume / 再試行ボタン）を待つ (#959)。null（secret 消失）とは違い、
         // 諦めない。
-        _markOfflineRetrying(offline.key, false);
+        _markOfflineRetrying(
+          offline.key,
+          false,
+          reason: OfflineAccountReason.secretUnreadable,
+        );
         continue;
       }
       if (secrets == null) {
@@ -1597,7 +1609,11 @@ class AccountManagerNotifier extends Notifier<AccountManagerState> {
         await _restoreOne(keyStr, secrets);
       } catch (e, st) {
         if (classifyRestoreFailure(e) == RestoreOutcome.retriable) {
-          _markOfflineRetrying(offline.key, false);
+          _markOfflineRetrying(
+            offline.key,
+            false,
+            reason: OfflineAccountReason.unreachable,
+          );
         } else {
           _dropOfflineByKeyStr(keyStr);
           _reportRestoreOnce(keyStr, e, st);

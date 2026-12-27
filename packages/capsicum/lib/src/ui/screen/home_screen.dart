@@ -1750,6 +1750,9 @@ class _OfflineHomeScaffold extends ConsumerWidget {
       anyRetrying: anyRetrying,
       keyringUnavailable: keyringUnavailable,
       keyringLocked: keyringLocked,
+      secretUnreadable: offline.any(
+        (o) => o.recoverableByRetry && o.canReconnect,
+      ),
     );
     final keyringCause = !allNeedLogin && keyringUnavailable;
 
@@ -1815,15 +1818,19 @@ class _OfflineHomeScaffold extends ConsumerWidget {
                       subtitle: Text(
                         !o.recoverableByRetry
                             ? disconnectedAccountSubtitle
+                            : o.canReconnect && !keyringUnavailable
+                            ? unreadableAccountSubtitle
                             : offlineAccountSubtitle(
                                 retrying: o.retrying,
                                 keyringUnavailable: keyringUnavailable,
                                 keyringLocked: keyringLocked,
                               ),
                       ),
-                      onTap: o.recoverableByRetry
-                          ? null
-                          : () => context.push(reconnectRouteFor(o.key)),
+                      onTap:
+                          !o.recoverableByRetry ||
+                              (o.canReconnect && !keyringUnavailable)
+                          ? () => context.push(reconnectRouteFor(o.key))
+                          : null,
                       trailing: IconButton(
                         // 削除操作は delete_outline に統一する (#828)。ドロワーの
                         // 「このアカウントを削除」(#1297) と同じアイコンに揃える。

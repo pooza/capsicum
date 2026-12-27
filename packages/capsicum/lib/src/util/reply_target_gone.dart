@@ -35,3 +35,12 @@ bool isReplyTargetGoneError(
   }
   return error.response?.statusCode == 404 && !sentWithQuote;
 }
+
+/// 投稿の取得の失敗が「その投稿がもう無い（見えない）」ためか。
+///
+/// ⚠ 通信の失敗と区別する。消えていないのに消えた扱いにすると、返信先や引用元が
+/// 黙って外れる。
+bool isPostMissing(Object error) =>
+    error is DioException &&
+    (misskeyApiErrorCode(error) == 'NO_SUCH_NOTE' ||
+        error.response?.statusCode == 404);

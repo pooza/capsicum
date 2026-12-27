@@ -344,22 +344,29 @@ void main() {
       now: _now,
     );
 
-    test('形が違えば空（API の約束が無いので黙って何もしない）', () {
+    test('形が違えば空（API の約束が無い）', () {
       expect(parseAkkomaMuteWords(null), isEmpty);
       expect(parseAkkomaMuteWords({'settings': 'x'}), isEmpty);
+      // ⚠ settings はあるのに配列でないのは、保存の形が変わった合図 (#1471)。
       expect(
-        parseAkkomaMuteWords({
+        () => parseAkkomaMuteWords({
           'settings': {'muteWords': 'ネタバレ'},
         }),
-        isEmpty,
+        throwsA(isA<AkkomaMuteWordsFormatException>()),
       );
       expect(words(['', '  ', 3, null]), isEmpty);
+    });
+
+    test('⚠ u フラグありでは読めない正規表現も、akkoma-fe と同じく当てる (#1473)', () {
+      final m = match('<p>foo-bar の話</p>', words([r'/foo\-bar/']));
+      expect(m.single.webMuteWord, isTrue);
+      expect(match('<p>foo bar</p>', words([r'/foo\-bar/'])), isEmpty);
     });
 
     test('部分一致・大文字小文字を区別しない', () {
       final m = match('<p>今日のSPOILERです</p>', words(['spoiler']));
       expect(m.single.action, FilterAction.warn);
-      expect(m.single.title, akkomaMuteWordTitle, reason: '⚠ 当たった語は見せない');
+      expect(m.single.title, isNull, reason: '⚠ 当たった語は見せない');
       expect(m.single.contexts, isNull, reason: '適用先の区別なし');
     });
 
@@ -409,7 +416,8 @@ void main() {
         _filter('注意'),
         ...words(['ネタ']),
       ]);
-      expect(m.map((e) => e.title), ['注意', akkomaMuteWordTitle]);
+      expect(m.map((e) => e.title), ['注意', null]);
+      expect(m.map((e) => e.webMuteWord), [false, true]);
     });
 
     group('adapter が読む', () {
@@ -446,7 +454,6 @@ void main() {
           post.filterVerdictFor(FilterContext.home)?.action,
           FilterAction.warn,
         );
-        expect(adapter.akkomaMuteWordCount, 1);
         expect(adapter.appliesClientFilters, isTrue);
         expect(adapter.appliesMuteWords, isTrue);
       });
@@ -458,7 +465,7 @@ void main() {
           ],
           '/api/v1/akkoma/frontend_settings/pleroma-fe/phone': profile(['ネタ']),
         });
-        expect(adapter.akkomaMuteWordCount, 1);
+        expect(adapter.appliesMuteWords, isTrue);
       });
 
       test('⚠ default が無く、プロファイルが複数あれば読まない', () async {
@@ -469,7 +476,6 @@ void main() {
           ],
           '/api/v1/akkoma/frontend_settings/pleroma-fe/phone': profile(['ネタ']),
         });
-        expect(adapter.akkomaMuteWordCount, 0);
         // ⚠ どれか分からない ＝ 読めていない（「当てています」と出さない）。
         expect(adapter.appliesMuteWords, isFalse);
         final post = await adapter.getPostById('1');
@@ -482,6 +488,28 @@ void main() {
         expect(adapter.appliesMuteWords, isFalse);
       });
 
+      test('⚠ 口が無い（404）のは失敗として残さない', () async {
+        final adapter = await adapterWith('akkoma-mute5.example', {});
+        expect(adapter.muteWordsError, isNull);
+      });
+
+      test('⚠⚠ 設定はあるのに単語フィルタの形が違えば、合図を残す (#1471)', () async {
+        for (final (host, settings) in [
+          ('akkoma-mute6.example', <String, Object>{'muteWords': 'ネタ'}),
+          ('akkoma-mute7.example', <String, Object>{'theme': 'dark'}),
+        ]) {
+          final adapter = await adapterWith(host, {
+            '/api/v1/akkoma/frontend_settings/pleroma-fe/default': {
+              'settings': settings,
+              'version': 3,
+            },
+          });
+          expect(adapter.muteWordsError, isA<AkkomaMuteWordsFormatException>());
+          expect(adapter.appliesMuteWords, isFalse);
+          expect(adapter.clientFiltersError, isNull, reason: 'v1 とは別');
+        }
+      });
+
       test('本家 Mastodon では読まない（当てていない扱い）', () async {
         final adapter = await MastodonAdapter.create('mastodon-mute.example');
         adapter.client.dio.httpClientAdapter = _Routes(
@@ -492,7 +520,7 @@ void main() {
           }),
         );
         await adapter.getMyself();
-        expect(adapter.akkomaMuteWordCount, 0);
+        expect(adapter.appliesMuteWords, isFalse);
         expect(adapter.appliesClientFilters, isFalse);
       });
     });

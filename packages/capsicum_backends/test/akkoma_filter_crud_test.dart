@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:capsicum_backends/capsicum_backends.dart';
@@ -127,6 +128,107 @@ void main() {
         4,
         reason: '一覧 1 回 + 作る・変える・消すのあとに 1 回ずつ読み直す',
       );
+      expect(
+        routes.calls.where((c) => c.contains('frontend_settings')),
+        isEmpty,
+        reason: '保存のたびに Web の設定は読み直さない (#1471)',
+      );
+    });
+
+    group('保存の後の読み直し (#1471)', () {
+      const draft = FilterDraft(
+        title: '実況',
+        contexts: {FilterContext.home},
+        action: FilterAction.warn,
+        keywords: [FilterKeyword(keyword: '実況')],
+      );
+      Map<String, dynamic> status(String text) => {
+        'id': '1',
+        'created_at': '2026-12-24T00:00:00.000Z',
+        'content': text,
+        'visibility': 'public',
+        'favourites_count': 0,
+        'reblogs_count': 0,
+        'replies_count': 0,
+        'account': {
+          'id': '1',
+          'username': 'u',
+          'acct': 'u',
+          'display_name': 'u',
+          'note': '',
+          'avatar': '',
+          'header': '',
+          'followers_count': 0,
+          'following_count': 0,
+          'statuses_count': 0,
+          'fields': <Object>[],
+        },
+        'media_attachments': <Object>[],
+      };
+
+      Future<(MastodonAdapter, _Routes)> open(String host) async {
+        await _remember(host, 'akkoma');
+        final adapter = await MastodonAdapter.create(host);
+        final routes = _Routes({
+          'GET /api/v1/filters': [filterJson('1', 'ネタバレ')],
+          'POST /api/v1/filters': filterJson('2', '実況'),
+          'PUT /api/v1/filters/2': filterJson('2', '感想'),
+          'DELETE /api/v1/filters/2': <String, Object>{},
+        });
+        adapter.client.dio.httpClientAdapter = routes;
+        await adapter.ensureClientFilters();
+        return (adapter, routes);
+      }
+
+      Future<bool> hits(
+        MastodonAdapter adapter,
+        _Routes routes,
+        String text,
+      ) async {
+        routes.routes['GET /api/v1/statuses/1'] = status(text);
+        final post = await adapter.getPostById('1');
+        return post.filterVerdictFor(FilterContext.home) != null;
+      }
+
+      test('⚠⚠ 読み直しが失敗しても、保存・変更・削除は手元に効く', () async {
+        final (adapter, routes) = await open('akkoma-reload1.example');
+        routes.failing.add('GET /api/v1/filters');
+
+        await adapter.createFilter(draft);
+        expect(adapter.clientFiltersError, isNotNull, reason: '失敗は残す');
+        expect(adapter.appliesClientFilters, isTrue, reason: '印を落とさない');
+        expect(await hits(adapter, routes, '実況'), isTrue);
+        expect(await hits(adapter, routes, 'ネタバレ'), isTrue, reason: '前の分も残る');
+
+        await adapter.updateFilter('2', draft);
+        expect(await hits(adapter, routes, '実況'), isFalse, reason: '置き換わる');
+        expect(await hits(adapter, routes, '感想'), isTrue);
+
+        await adapter.deleteFilter('2');
+        expect(await hits(adapter, routes, '感想'), isFalse);
+      });
+
+      test('⚠⚠ 先に出した読み込みが後から着いても、作成前の一覧に戻らない', () async {
+        final (adapter, routes) = await open('akkoma-reload2.example');
+        // 自分の取り直しの中の読み込み（古い一覧）を止めておく。
+        final gate = routes.hold('GET /api/v1/filters');
+        // ⚠ 投稿者とは別の人にする（自分の投稿にはフィルターを当てない）。
+        routes.routes['GET /api/v1/accounts/verify_credentials'] = {
+          ...status('')['account'] as Map<String, dynamic>,
+          'id': '99',
+        };
+        final old = adapter.getMyself();
+        await gate.reached;
+
+        routes.routes['GET /api/v1/filters'] = [
+          filterJson('1', 'ネタバレ'),
+          filterJson('2', '実況'),
+        ];
+        await adapter.createFilter(draft);
+        gate.release();
+        await old;
+        expect(await hits(adapter, routes, '実況'), isTrue);
+      });
     });
   });
 }
@@ -137,6 +239,13 @@ class _Routes implements HttpClientAdapter {
   final Map<String, Object> routes;
   final calls = <String>[];
   final bodies = <String, Object?>{};
+
+  /// 500 を返す口。
+  final failing = <String>{};
+  final _held = <String, _Gate>{};
+
+  /// 次の 1 回だけ、[key] の応答を（いまの中身のまま）止める。
+  _Gate hold(String key) => _held[key] = _Gate();
 
   @override
   Future<ResponseBody> fetch(
@@ -151,6 +260,12 @@ class _Routes implements HttpClientAdapter {
       bodies[key] = jsonDecode(utf8.decode(bytes));
     }
     final body = routes[key];
+    final gate = _held.remove(key);
+    if (gate != null) {
+      gate._reached.complete();
+      await gate._released.future;
+    }
+    if (failing.contains(key)) return ResponseBody.fromString('{}', 500);
     if (body == null) return ResponseBody.fromString('[]', 200);
     return ResponseBody.fromString(
       jsonEncode(body),
@@ -163,6 +278,14 @@ class _Routes implements HttpClientAdapter {
 
   @override
   void close({bool force = false}) {}
+}
+
+class _Gate {
+  final _reached = Completer<void>();
+  final _released = Completer<void>();
+
+  Future<void> get reached => _reached.future;
+  void release() => _released.complete();
 }
 
 class _MockDio extends Mock implements Dio {}

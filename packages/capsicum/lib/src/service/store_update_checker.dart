@@ -83,8 +83,11 @@ class StoreUpdateChecker {
   /// ⚠ **文言はここだけに置く。**以前はモバイルの設定とデスクトップの設定に
   /// 同じ文が写されていて、[storeName] が null になる条件で「null に新しい
   /// バージョンが…」と出うる形だった。名前が無いときは「ストア」と言う。
-  static String get settingSubtitle =>
-      '${storeName ?? 'ストア'} に新しいバージョンがあれば通知します';
+  ///
+  /// 直配のビルドは GitHub Releases を見る（#641・[direct] はテストで差し替える）。
+  static String settingSubtitle({bool direct = kIsDirectChannelBuild}) => direct
+      ? 'GitHub Releases の最新版を確認し、新しいバージョンがあれば通知します'
+      : '${storeName ?? 'ストア'} に新しいバージョンがあれば通知します';
 
   static Future<UpdateInfo?> check() async {
     try {

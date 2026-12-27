@@ -196,11 +196,11 @@ UserListFetcher? userListFetcher(
         id,
         query: query(cursor),
       ),
-      final MisskeyAdapter a => (cursor) => a.getReactedBy(
-        id,
-        query: query(cursor),
-      ),
-      _ => null,
+      // 「いいねした人」が無い Misskey は、リアクションした人全員。
+      _ => switch (reactionSupportOf(adapter)) {
+        final a? => (cursor) => a.getReactedBy(id, query: query(cursor)),
+        null => null,
+      },
     },
     UserListKind.rebloggedBy => switch (adapter) {
       final MastodonAdapter a => (cursor) => a.getRebloggedBy(
@@ -213,21 +213,27 @@ UserListFetcher? userListFetcher(
       ),
       _ => null,
     },
-    UserListKind.reactedBy => switch (adapter) {
-      final MisskeyAdapter a => (cursor) => a.getReactedBy(
+    // Misskey と Akkoma (#1449)。本家の Mastodon では null。
+    UserListKind.reactedBy => switch (reactionSupportOf(adapter)) {
+      final a? => (cursor) => a.getReactedBy(
         id,
         type: tab.reaction,
         query: query(cursor),
       ),
-      // Akkoma (#1449)。⚠ 本家の Mastodon には口が無い。
-      final MastodonAdapter a when a.supportsReactions =>
-        (cursor) =>
-            a.getReactedBy(id, type: tab.reaction, query: query(cursor)),
-      _ => null,
+      null => null,
     },
     _ => null,
   };
 }
+
+/// ユーザー一覧が空のときの文面。null なら既定（「ユーザーはいません」）。
+///
+/// ⚠ Akkoma は、管理者がリアクションした人の公開を切っていると、失敗ではなく空の
+/// 一覧を返す。数が 1 以上のチップから開くので「いません」とは言わない (#1473)。
+String? userListEmptyMessage(Object? adapter, UserListTab tab) =>
+    tab.kind == UserListKind.reactedBy && adapter is! MisskeyFamily
+    ? 'リアクションした人を取得できませんでした'
+    : null;
 
 /// 引用の一覧の見出しと、空のときの文面 (#1238)。
 ///

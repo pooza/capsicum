@@ -171,7 +171,10 @@ Adapter が対応する機能を宣言するためのインターフェース。
 | FollowSupport | `followUser()`, `unfollowUser()`, `getFollowers()`, `getFollowing()` |
 | NotificationSupport | `getNotifications()`, `clearAllNotifications()` |
 | SearchSupport | `search()` |
-| ReactionSupport | `addReaction()`, `removeReaction()` |
+| ReactionSupport | `addReaction()`, `removeReaction()`, `getReactedBy()`。⚠ mix していても `supportsReactions` が false のことがある（本家 Mastodon。同じ adapter で Akkoma も動くため）。使えるかは `reactionSupportOf(adapter)` で見る |
+| EditHistorySupport | `getPostRevisions()`。投稿の更新履歴（Mastodon / Akkoma のみ） |
+| ServerBlockSupport | `getBlockedServers()`, `blockServer()`, `unblockServer()`。Mastodon / Akkoma はドメインブロック、Misskey はサーバーミュート（`serverBlockKind` で呼び分ける） |
+| MisskeyFamily | メソッドなし。Misskey の流儀（呼び名・見た目）で出すかの印 |
 | CustomEmojiSupport | `getEmojis()` |
 | ListSupport | `getLists()`, `createList()`, `deleteList()` |
 | HashtagSupport | `followHashtag()`, `unfollowHashtag()`, `getPostsByHashtag()` |

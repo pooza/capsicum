@@ -77,7 +77,7 @@ void main() {
     );
     expect(
       source,
-      gatedBy('if (needsLogin)', 'IconButton('),
+      gatedBy('if (needsLogin || unreadable)', 'IconButton('),
       reason: '代わりに「接続し直す」を出す',
     );
   });

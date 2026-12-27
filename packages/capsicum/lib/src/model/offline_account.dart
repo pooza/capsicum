@@ -17,6 +17,12 @@ enum OfflineAccountReason {
   /// ⚠ **背景リトライでは戻らない。**トークンが無いので probe すら組み立てられ
   /// ない。UI はログインへ送る。
   secretMissing,
+
+  /// トークンは端末に残っているが、読み出せない (#1468)。
+  ///
+  /// 画面ロック中のような一過性なら背景リトライで戻る。⚠ ずっと読めないことも
+  /// あり、どちらかは分からないので、待つのと接続し直すのを両方できるようにする。
+  secretUnreadable,
 }
 
 /// オンライン復元できていないログイン済みアカウントの軽量表現 (#792 / #967)。
@@ -63,14 +69,18 @@ class OfflineAccount {
     : reason = OfflineAccountReason.secretMissing,
       retrying = false;
 
-  OfflineAccount copyWith({bool? retrying}) => OfflineAccount(
-    key: key,
-    reason: reason,
-    retrying: retrying ?? this.retrying,
-  );
+  OfflineAccount copyWith({bool? retrying, OfflineAccountReason? reason}) =>
+      OfflineAccount(
+        key: key,
+        reason: reason ?? this.reason,
+        retrying: retrying ?? this.retrying,
+      );
 
   /// 背景リトライで自動的に戻りうるか。false ならユーザーの操作が要る。
-  bool get recoverableByRetry => reason == OfflineAccountReason.unreachable;
+  bool get recoverableByRetry => reason != OfflineAccountReason.secretMissing;
+
+  /// ログインし直すことで戻せるか。
+  bool get canReconnect => reason != OfflineAccountReason.unreachable;
 
   /// 切替 UI 用の `@username@host` ラベル（profile 不在でも表示できる）。
   String get handle => key.handle;

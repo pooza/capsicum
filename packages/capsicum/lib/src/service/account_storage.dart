@@ -23,7 +23,7 @@ import 'secure_storage_health.dart';
 /// plugin register race など、**次回以降なら読めるはず**の transient を表す。
 /// 呼び出し側はこれをログアウト（skip / drop）扱いにせず、オフライン保持して
 /// 再試行へ回す。恒久的な欠落（`getSecrets` が null を返すケース＝索引はあるが
-/// secret が本当に無い / 破損 delete 後）とは区別する。
+/// secret が本当に無い / 中身が壊れている）とは区別する。
 class TransientSecretUnavailableException implements Exception {
   final Object cause;
   const TransientSecretUnavailableException(this.cause);
@@ -161,51 +161,29 @@ class AccountStorage {
           '${sentrySafeAccountKey(accountKey)} (code=${e.code})',
           e,
         );
-        _reportOnce('secret:$accountKey:transient', e, st, code: e.code);
+        _reportOnce(
+          'secret:$accountKey:transient',
+          e,
+          st,
+          code: _platformCode(e),
+        );
         // secret は残っている。解錠後の再試行で読めるので transient (#959)。
         throw TransientSecretUnavailableException(e);
       }
-      // -25308 のような**文書化された transient コード**が無いプラットフォーム
-      // （Android の Keystore / Linux の libsecret / Windows の DPAPI）では、
-      // transient（起動時にロック中 / 準備前 / register race / キーリング未解錠）
-      // と permanent（再インストールで鍵再生成）が**同じ形で返る**ため
-      // _isKeychainTransient が拾えない。delete は再ログインを強制する破壊的
-      // 操作で、一過性のときに「複数アカウントが一斉ログアウト」を招く
-      // (#730 / #731 / #1104)。secret を残して次回起動で再試行する（permanent
-      // でも再ログインが secret を上書きするので無害）。
-      if (!mayDeleteSecretOnReadFailure) {
-        _keepSecretOnReadFailure(accountKey, e, st, code: e.code);
-        // secret を消していないので transient 扱い（次回起動で再試行）(#959)。
-        throw TransientSecretUnavailableException(e);
-      }
-      debugLogException(
-        'capsicum: failed to read secrets for '
-        '${sentrySafeAccountKey(accountKey)}',
-        e,
-      );
-      _reportOnce('secret:$accountKey', e, st);
-      await _gate.delete(key: 'secret_$accountKey');
-      return null;
+      // ⚠⚠ **読めなかっただけで secret を消さない**（#730 / #731 / #1104 / #1468）。
+      // 一過性か、もう読めないのかは、どのプラットフォームでも確実には
+      // 分からない。残しておけば、一過性なら次に読め、読めないままでも
+      // 再ログインが上書きする。消すと、その場で再ログインが要る。
+      // Apple だけは「-25308 以外はもう読めない」とみなして消していたが、署名の
+      // 違うビルドから読んだときのような、項目は無事な失敗もここに来る。
+      _keepSecretOnReadFailure(accountKey, e, st, code: _platformCode(e));
+      throw TransientSecretUnavailableException(e);
     } catch (e, st) {
       // BadPaddingException etc. may bypass PlatformException wrapping
-      // after app reinstall (encryption key regenerated). Android では上と同様、
-      // 一過性の Keystore 失敗で破壊しないよう delete を見送る (#730 / #731)。
-      debugLogException(
-        'capsicum: unexpected error reading secrets for '
-        '${sentrySafeAccountKey(accountKey)}',
-        e,
-      );
-      if (!mayDeleteSecretOnReadFailure) {
-        // 一過性の失敗と区別できないプラットフォームでは secret を消さない
-        // (#959 / #730 / #731 / #1104)。⚠ **上の PlatformException 側と同じ
-        // 判断をここにも置く。**片方だけ直しても塞がらない（`BadPaddingException`
-        // のように PlatformException でラップされずに来る経路がある）。
-        _keepSecretOnReadFailure(accountKey, e, st);
-        throw TransientSecretUnavailableException(e);
-      }
-      _reportOnce('secret:$accountKey', e, st);
-      await _gate.delete(key: 'secret_$accountKey');
-      return null;
+      // after app reinstall (encryption key regenerated). ⚠ 上と同じ理由で
+      // 消さない。**片方だけ直しても塞がらない。**
+      _keepSecretOnReadFailure(accountKey, e, st);
+      throw TransientSecretUnavailableException(e);
     }
   }
 
@@ -781,6 +759,11 @@ class AccountStorage {
     }
   }
 
+  /// 記録に使うエラーコード。Apple の実装は `code` に固定の文字列を入れ、
+  /// OSStatus は `details` に入れるので、数値があればそちらを使う。
+  static String _platformCode(PlatformException e) =>
+      e.details is int ? '${e.details}' : e.code;
+
   /// secret 読み取り失敗を per-process で 1 度だけ Sentry に送る。
   ///
   /// [code] は `PlatformException.code`（例: `-25308` 等のエラーコードであり
@@ -823,7 +806,11 @@ class AccountStorage {
         withScope: (code == null && accountKey == null)
             ? null
             : (scope) {
-                if (code != null) scope.setTag('secret.code', code);
+                if (code != null) {
+                  scope.setTag('secret.code', code);
+                  // コードごとに別の山にする（原因も対処も違う）。
+                  scope.fingerprint = ['{{ default }}', secretStoreTag, code];
+                }
                 if (parsed != null) {
                   scope.setTag('secret.host', parsed.host);
                   scope.setTag(

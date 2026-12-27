@@ -77,8 +77,13 @@ void main() {
 
   group('レイヤ列は下書きへ載せて戻す (#1130)', () {
     test('_saveDraft は添付の記述を渡している', () {
-      final body = _declBody(masked, '_saveDraft');
-      expect(body, isNotNull, reason: '_saveDraft の本体を切り出せていない');
+      // 保存値は `_snapshotComposeDraft` で組む (#1480)。
+      expect(
+        _declBody(masked, '_saveDraft'),
+        contains('_snapshotComposeDraft()'),
+      );
+      final body = _declBody(masked, '_snapshotComposeDraft');
+      expect(body, isNotNull, reason: '_snapshotComposeDraft の本体を切り出せていない');
       expect(
         body,
         contains('toDraftAttachment()'),

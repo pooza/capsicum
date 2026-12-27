@@ -185,6 +185,8 @@ class MisskeyAdapter extends DecentralizedBackendAdapter
         MulukhiyaRepostSupport,
         ChatSupport,
         WordMuteSupport,
+        // サーバーミュート (#1455)。
+        ServerBlockSupport,
         // プライバシーとつながりやすさ (#1375)。
         PrivacySettingsSupport,
         // アカウントの削除でトークンを取り消す (#1401)。
@@ -342,6 +344,55 @@ class MisskeyAdapter extends DecentralizedBackendAdapter
     final user = await client.updateI(mutedWords: soft, hardMutedWords: hard);
     _mutedWords = user.mutedWords ?? [];
     _hardMutedWords = user.hardMutedWords ?? [];
+  }
+
+  @override
+  ServerBlockKind get serverBlockKind => ServerBlockKind.mute;
+
+  @override
+  Future<({List<String> hosts, String? nextCursor})> getBlockedServers({
+    String? cursor,
+  }) async => (hosts: await _mutedInstances(), nextCursor: null);
+
+  @override
+  Future<void> blockServer(String host) => _changeMutedInstances(
+    (current) => current.contains(host) ? null : [...current, host],
+  );
+
+  @override
+  Future<void> unblockServer(String host) => _changeMutedInstances(
+    (current) => current.contains(host)
+        ? [
+            for (final h in current)
+              if (h != host) h,
+          ]
+        : null,
+  );
+
+  Future<void> _mutedInstancesChange = Future<void>.value();
+
+  /// 一覧を [change] の結果に変える。null なら変えない。
+  ///
+  /// ⚠ 読んでから書き終えるまでを 1 件ずつにする。続けて解除すると、先の解除を
+  /// 後の書き込みが巻き戻すため。
+  Future<void> _changeMutedInstances(
+    List<String>? Function(List<String> current) change,
+  ) {
+    final result = _mutedInstancesChange.then((_) async {
+      final next = change(await _mutedInstances());
+      if (next != null) await client.updateI(mutedInstances: next);
+    });
+    _mutedInstancesChange = result.catchError((_) {});
+    return result;
+  }
+
+  /// ⚠⚠ `i/update` は全置換なので、変える直前に必ず取り直す（ほかの端末で
+  /// 足したものを消さない）。⚠ 項目が無い応答を空と読むと、1 件足しただけで
+  /// 残りを全部消すので、読めなかったことにする。
+  Future<List<String>> _mutedInstances() async {
+    final user = await client.getI();
+    return user.mutedInstances ??
+        (throw const FormatException('mutedInstances is missing'));
   }
 
   @override
@@ -1363,13 +1414,14 @@ class MisskeyAdapter extends DecentralizedBackendAdapter
   }
 
   /// [type] を渡すと特定の絵文字でリアクションしたユーザーのみを取得する。
+  @override
   Future<({List<User> users, String? nextCursor})> getReactedBy(
-    String noteId, {
+    String postId, {
     TimelineQuery? query,
     String? type,
   }) async {
     final reactions = await client.getNoteReactions(
-      noteId,
+      postId,
       untilId: query?.maxId,
       limit: query?.limit,
       type: type,
