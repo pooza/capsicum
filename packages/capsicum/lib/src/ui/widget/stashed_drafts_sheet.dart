@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../service/compose_draft_store.dart';
+import '../../service/sentry_op_failure.dart';
 import '../util/relative_time.dart';
 
 /// 退避してある書きかけを選ぶシート (#1480)。選ばれた置き場の名前を返す。
@@ -40,9 +41,46 @@ class _StashedDraftsSheetState extends State<_StashedDraftsSheet> {
   late final _drafts = [...widget.drafts];
 
   Future<void> _delete(StashedComposeDraft entry) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('書きかけを削除'),
+        content: const Text('この書きかけを削除しますか？'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('キャンセル'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('削除'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    try {
+      await widget.onDelete(entry.slot);
+    } catch (e, st) {
+      reportOpFailure(
+        tagKey: 'compose.op',
+        operation: 'draft_delete_stashed',
+        error: e,
+        stackTrace: st,
+      );
+      if (mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(const SnackBar(content: Text('書きかけを削除できませんでした')));
+      }
+      return;
+    }
+    if (!mounted) return;
     setState(() => _drafts.remove(entry));
-    await widget.onDelete(entry.slot);
-    if (mounted && _drafts.isEmpty) Navigator.pop(context);
+    // ⚠ 閉じる途中なら、下の画面まで閉じない。
+    if (_drafts.isEmpty && (ModalRoute.of(context)?.isCurrent ?? false)) {
+      Navigator.pop(context);
+    }
   }
 
   @override
@@ -59,10 +97,14 @@ class _StashedDraftsSheetState extends State<_StashedDraftsSheet> {
                 maxLines: 2,
                 overflow: TextOverflow.ellipsis,
               ),
-              subtitle: switch (entry.draft.savedAt) {
-                final savedAt? => Text(formatRelativeTime(savedAt)),
-                null => null,
-              },
+              subtitle: Text(
+                [
+                  if (entry.draft.origin case final origin?)
+                    origin.startsWith('reply:') ? '返信' : '引用',
+                  if (entry.draft.savedAt case final savedAt?)
+                    formatRelativeTime(savedAt),
+                ].join(' ・ '),
+              ),
               trailing: IconButton(
                 icon: const Icon(Icons.delete_outline),
                 tooltip: '削除',

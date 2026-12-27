@@ -834,7 +834,7 @@ void main() {
       expect(saveStart, greaterThan(0));
       final save = source.substring(
         saveStart,
-        source.indexOf('Future<void> _saveDraft() async', saveStart),
+        source.indexOf('Future<bool> _saveDraft() async', saveStart),
       );
       expect(save, contains('..._unrestoredDraftAttachments'));
       expect(
@@ -950,7 +950,7 @@ void main() {
       );
       expect(
         source,
-        contains('if (!_draftAutoSave || !_draftRestored) return;'),
+        contains('if (!_draftAutoSave || !_draftRestored) return false;'),
       );
     });
   });

@@ -650,6 +650,13 @@ class _ComposeScreenState extends ConsumerState<ComposeScreen>
   /// 貼り直すしかなかった。⚠ **戻す操作は置いていない**（やめたら画面を開き直す）。
   bool _redraftReplyDropped = false;
 
+  void _dropRedraftReply() {
+    setState(() => _redraftReplyDropped = true);
+    // ⚠ 書きかけの置き場も替える。消えた投稿の置き場に残すと、開き直せない。
+    _draftStore.moveTo(ComposeDraftStore.slotFor(quoteId: _quotedPost?.id));
+    _scheduleDraftSave();
+  }
+
   /// 返信先の元投稿。表示にだけ使う。
   ///
   /// ⚠ **null でも返信として送られる**ことがある（redraft で取得に失敗した
@@ -882,6 +889,9 @@ class _ComposeScreenState extends ConsumerState<ComposeScreen>
   /// 保存しなければ文面が失われる。
   bool _saveUnchanged = false;
 
+  /// 書きかけを戻した直後の入力。まだ保存していない間だけ持つ。
+  ComposeDraft? _restoredDraft;
+
   /// 退避してある、ほかの書きかけ (#1480)。
   List<StashedComposeDraft> _stashedDrafts = const [];
   // ローカル自動保存の永続化 (#966)。「破棄したあとは書き戻さない」判定を
@@ -918,7 +928,7 @@ class _ComposeScreenState extends ConsumerState<ComposeScreen>
   /// のが「わかりづらい」のもう半分の原因だった。
   bool _draftRestoredNotice = false;
 
-  /// 「取消」で戻すための、復元前の状態 (#964)。復元は新規 compose のたびに
+  /// 「取消」で戻すための、復元前の状態 (#964)。復元は開くたびに
   /// 黙って本文を書き戻すので、意図しない復元を 1 タップで捨てられるようにする。
   ComposeDraft? _draftBeforeRestore;
 
@@ -1044,8 +1054,8 @@ class _ComposeScreenState extends ConsumerState<ComposeScreen>
   @override
   void initState() {
     super.initState();
-    // 本文が入った状態で開いた新規投稿・再編集か (#1480)。先にあった書きかけを
-    // 上書きせず、最初に保存するときに退避する。
+    // 本文が入った状態で開いた新規投稿・再編集か (#1480)。先にあった書きかけは
+    // 読まない（最初に保存するときに退避する・[ComposeDraftStore]）。
     final seeded =
         widget.redraft != null ||
         (widget.replyTo == null &&
@@ -1062,7 +1072,6 @@ class _ComposeScreenState extends ConsumerState<ComposeScreen>
         replyToId: _inReplyToId,
         quoteId: _quotedPost?.id,
       ),
-      seeded: seeded,
     );
     _draftAutoSave = widget.restoreDraft == null;
     _saveUnchanged = widget.redraft != null;
@@ -1229,7 +1238,9 @@ class _ComposeScreenState extends ConsumerState<ComposeScreen>
     Future<void>? restoring;
     if (_draftAutoSave) {
       if (!seeded) {
-        restoring = _restoreDraft(_draftStore.restore);
+        restoring = _restoreDraft(
+          () => _draftStore.restore(now: DateTime.now()),
+        );
       } else if (widget.redraft == null && widget.initialText != null) {
         // 投稿バーは打ちかけの本文を残しているので、同じ本文から書き進めた
         // ものがあれば続きを出す。
@@ -1345,7 +1356,7 @@ class _ComposeScreenState extends ConsumerState<ComposeScreen>
     // 入力停止からのデバウンス保存 (#964)。⚠ **IME の early return より前に
     // 置く。** 変換中も打鍵は続いているので、ここで再スケジュールしないと
     // 「長い変換の途中で落ちたら全部消える」が残る。保存自体は `_saveDraft` が
-    // 入口で条件（fresh compose / 復元済み）を見るので、ここでは無条件でよい。
+    // 入口で条件（サーバーの下書き以外 / 復元済み）を見るので、ここでは無条件でよい。
     _scheduleDraftSave();
 
     // IME 変換中は setState を抑制（rebuild が EditableText の composition / selection を
@@ -1708,6 +1719,7 @@ class _ComposeScreenState extends ConsumerState<ComposeScreen>
   void _undoDraftRestore() {
     final before = _draftBeforeRestore;
     _draftDebounceTimer?.cancel();
+    _restoredDraft = null;
     _controller.text = before?.text ?? '';
     _controller.selection = TextSelection.collapsed(
       offset: _controller.text.length,
@@ -1718,6 +1730,8 @@ class _ComposeScreenState extends ConsumerState<ComposeScreen>
       if (before?.scope != null) _scope = before!.scope!;
       _sensitiveEnabled = before?.sensitive ?? false;
       _localOnly = before?.localOnly ?? false;
+      _language = before?.language ?? _language;
+      _quoteApprovalPolicy = before?.quoteApprovalPolicy;
       // ⚠ **「選んだ」の印も復元前へ戻す (#1195)。**控えを取ったのは復元が走る
       // 前＝アカウントの既定が入っているだけの状態なので、取消したなら選択は
       // 無かったことになる。⚠ 残すと、触っていない既定が「選択」として保存
@@ -1963,8 +1977,12 @@ class _ComposeScreenState extends ConsumerState<ComposeScreen>
           ComposeDraftStore.chosenScope,
           ComposeDraftStore.chosenSensitive,
           ComposeDraftStore.chosenLocalOnly,
+          if (_language != null) ComposeDraftStore.chosenLanguage,
+          if (_quoteApprovalPolicy != null) ComposeDraftStore.chosenQuotePolicy,
         ],
       },
+      language: _language,
+      quoteApprovalPolicy: _quoteApprovalPolicy,
       // 指名の宛先 (#1264)。⚠ 公開範囲が指名でなくても持つ（範囲を切り替えても
       // 画面に残っているので、保存だけ落とすと指名へ戻したときに消える）。
       recipientIds: [..._recipients.keys],
@@ -1972,8 +1990,10 @@ class _ComposeScreenState extends ConsumerState<ComposeScreen>
   }
 
   /// いまの入力を端末に保存する。サーバーの下書きから開いた画面では何もしない。
-  Future<void> _saveDraft() async {
-    if (!_draftAutoSave || !_draftRestored) return;
+  ///
+  /// 戻り値は「この画面を閉じても、保存できる入力は失われないか」。
+  Future<bool> _saveDraft() async {
+    if (!_draftAutoSave || !_draftRestored) return false;
     // **ストアへ渡す値は await をまたぐ前に確定させる。** 画面を離れる経路
     // (#966) ではこの直後に State が dispose され、`_controller` も dispose
     // 済みになる。await の後で読むと破棄済み ChangeNotifier に触れて落ちる。
@@ -1981,6 +2001,11 @@ class _ComposeScreenState extends ConsumerState<ComposeScreen>
     // 離脱時保存が「待っている間に dispose された」で捨てられる — それが唯一の
     // 保存機会なので、取消のあとに書いた本文がそのまま消える。
     final snapshot = _snapshotComposeDraft();
+    // 書きかけを戻しただけなら、保存し直さない。ハッシュタグの TL から開いて
+    // 閉じるたびに、足したタグが書きかけに溜まるため。
+    final restored = _restoredDraft;
+    if (restored != null && snapshot.sameInputAs(restored)) return true;
+    _restoredDraft = null;
     // 開いたときのままなら、空として渡す (#1480)。ストアは空の下書きを書かない
     // （前に保存したぶんがあれば消す）。
     final draft = !_saveUnchanged && snapshot.sameInputAs(_openingDraft)
@@ -2026,12 +2051,12 @@ class _ComposeScreenState extends ConsumerState<ComposeScreen>
           ).showSnackBar(const SnackBar(content: Text('下書きを保存できませんでした')));
         }
       }
-      return;
+      return false;
     }
-    // 世代ガード (#969) や破棄済みの no-op では null（書き込みの拒否はここには
+    // 別の画面が片づけた (#969) ・破棄済みの no-op では null（書き込みの拒否はここには
     // 来ない — 上の catch で扱う）。表示を更新すると「保存された」と嘘をつくので、
     // 返ってきたときだけ反映する (#964)。
-    if (!mounted) return;
+    if (!mounted) return !_draftStore.superseded;
     if (savedAt != null) {
       // ⚠ **停止表示も一緒に解く (v1.60 レビュー)。**`_draftSuperseded` を
       // latch したままにすると、この画面の「取消」で保存が復活したあとも
@@ -2044,9 +2069,9 @@ class _ComposeScreenState extends ConsumerState<ComposeScreen>
       });
       // 最初の保存で、先にあった書きかけを退避していることがある (#1480)。
       if (first) unawaited(_loadStashedDrafts());
-      return;
+      return true;
     }
-    // ⚠ **世代ガードで弾かれたら表示を下ろす (#1012)。**別の画面がこのスロット
+    // ⚠ **弾かれたら表示を下ろす (#1012)。**別の画面が同じ書きかけ
     // を片づけたので、こちらの自動保存は**もう二度と働かない**。「自動保存
     // 12:34」を残すと、書き続けている本文まで保存されているように読める
     // （#1011 が書き込み拒否で同じ判断をしたのと同型）。
@@ -2059,6 +2084,7 @@ class _ComposeScreenState extends ConsumerState<ComposeScreen>
         _draftSavedAt = null;
       });
     }
+    return !_draftStore.superseded;
   }
 
   /// 下書きの復元（本体・添付の実在確認）を待つ上限 (#1237)。
@@ -2123,11 +2149,38 @@ class _ComposeScreenState extends ConsumerState<ComposeScreen>
       },
     );
     if (slot == null || !mounted || _sending) return;
+    final origin = _stashedDrafts
+        .where((entry) => entry.slot == slot)
+        .firstOrNull
+        ?.draft
+        .origin;
+    final Post? target;
+    try {
+      // 返信・引用の書きかけは、返信・引用として開き直す。
+      target = await _loadDraftTarget(origin);
+    } catch (e) {
+      debugLogException('capsicum: stashed draft target fetch failed', e);
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('返信・引用する投稿を読み込めませんでした。時間をおいて、もう一度お試しください。'),
+          ),
+        );
+      }
+      return;
+    }
+    if (!mounted || _sending) return;
     try {
       // ⚠ いまの入力を先に保存する。開き直すと、この画面の中身は失われる。
       _cancelPendingDraftSave();
-      await _saveDraft();
-      final opened = await _draftStore.openStashed(slot, now: DateTime.now());
+      final saved = await _saveDraft();
+      if (!mounted) return;
+      if ((!saved || _hasUnsavableInput) && !await _confirmLeaveInput()) return;
+      final opened = await _draftStore.openStashed(
+        slot,
+        now: DateTime.now(),
+        into: target == null ? null : origin,
+      );
       if (!mounted) return;
       if (!opened) {
         await _loadStashedDrafts();
@@ -2147,15 +2200,68 @@ class _ComposeScreenState extends ConsumerState<ComposeScreen>
       }
       return;
     }
-    // 戻し方を二重に書かないよう、新規投稿として開き直す（サーバーの下書きを
-    // 開くときと同じ・[_restoreDraftFromSheet]）。
+    if (origin != null && target == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('返信・引用する投稿が見つからないので、新規投稿として開きます。')),
+      );
+    }
+    // 戻し方を二重に書かないよう、開き直す（サーバーの下書きを開くときと同じ・
+    // [_restoreDraftFromSheet]）。
     context.pushReplacement(
       '/compose',
       extra: extraWithProviderScope(context, {
-        'channelId': ?widget.channelId,
-        'channelName': ?widget.channelName,
+        if (target != null && origin!.startsWith('reply:'))
+          ...replyComposeExtra(outer: target, target: target)
+        else if (target != null)
+          'quoteTo': target
+        else ...{
+          'channelId': ?widget.channelId,
+          'channelName': ?widget.channelName,
+        },
       }),
     );
+  }
+
+  /// 退避した書きかけの返信先・引用元。新規投稿のものか、投稿がもう無ければ null。
+  /// それ以外の失敗は投げる（通信できないだけで返信先を外さない）。
+  Future<Post?> _loadDraftTarget(String? origin) async {
+    final adapter = ref.read(currentAdapterProvider);
+    if (origin == null || adapter == null) return null;
+    try {
+      return await adapter.getPostById(
+        origin.substring(origin.indexOf(':') + 1),
+      );
+    } catch (e) {
+      if (isPostMissing(e)) return null;
+      rethrow;
+    }
+  }
+
+  /// 端末の自動保存に入らない入力があるか（アンケート・予約時刻・ドライブの添付）。
+  bool get _hasUnsavableInput =>
+      _pollEnabled ||
+      _scheduledAt != null ||
+      _attachments.any((entry) => entry.isDrive);
+
+  Future<bool> _confirmLeaveInput() async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('書きかけを開く'),
+        content: const Text('いまの入力のうち、保存できないものは失われます。よろしいですか？'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('キャンセル'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('開く'),
+          ),
+        ],
+      ),
+    );
+    return ok == true && mounted;
   }
 
   /// 保存済みの書きかけを画面へ戻す。[read] は置き場の読み方。
@@ -2174,6 +2280,7 @@ class _ComposeScreenState extends ConsumerState<ComposeScreen>
       // 復元が失敗しても保存だけは動いていた）。呼び出し側は fire-and-forget
       // なので、捕まえないと未処理の非同期エラーとしても上がる。
       debugLogException('capsicum: compose draft restore failed', e);
+      _draftStore.abandonRestore();
       _draftRestored = true;
       return;
     }
@@ -2192,8 +2299,8 @@ class _ComposeScreenState extends ConsumerState<ComposeScreen>
       return;
     }
 
-    // 「取消」で戻せるよう、書き戻す前の状態を控える (#964)。復元は新規 compose
-    // のたびに黙って走るので、意図しない復元を 1 タップで捨てられるようにする。
+    // 「取消」で戻せるよう、書き戻す前の状態を控える (#964)。復元は開くたびに
+    // 黙って走るので、意図しない復元を 1 タップで捨てられるようにする。
     // ⚠ 「選んだ」の印 (#1195) も入る。復元の直前なので、たいてい空。
     _draftBeforeRestore = _snapshotComposeDraft();
 
@@ -2261,6 +2368,17 @@ class _ComposeScreenState extends ConsumerState<ComposeScreen>
         ),
       );
       if (localOnlyChosen) _chosen.add(ComposeDraftStore.chosenLocalOnly);
+      if (saved.language != null &&
+          saved.isChosen(ComposeDraftStore.chosenLanguage)) {
+        _language = saved.language;
+        _chosen.add(ComposeDraftStore.chosenLanguage);
+      }
+      // 知らない値は入れない（選択肢に無い値を渡すと落ちる）。
+      if (quoteApprovalLabels.containsKey(saved.quoteApprovalPolicy) &&
+          saved.isChosen(ComposeDraftStore.chosenQuotePolicy)) {
+        _quoteApprovalPolicy = saved.quoteApprovalPolicy;
+        _chosen.add(ComposeDraftStore.chosenQuotePolicy);
+      }
       // 指名の宛先も戻す (#1264)。名前とアイコンは下で取りにいく。
       for (final id in restoredRecipientIds) {
         _recipients[id] = null;
@@ -2270,6 +2388,9 @@ class _ComposeScreenState extends ConsumerState<ComposeScreen>
       // 「わかりづらい」のもう半分の原因だった。
       _draftRestoredNotice = true;
     });
+    // ⚠ 添付は、このあと戻る。添付のある書きかけは件数が変わるので、いつもどおり
+    // 保存し直す。
+    _restoredDraft = _snapshotComposeDraft();
     for (final id in restoredRecipientIds) {
       unawaited(_resolveRecipient(id));
     }
@@ -4381,18 +4502,30 @@ class _ComposeScreenState extends ConsumerState<ComposeScreen>
   /// 同じ理由でフィールドに一度だけ組む。
   late final Map<String, VoidCallback> _languageSetters = {
     for (final code in composeLanguageOptions.keys)
-      code: () => setState(() {
-        _language = code;
-        _chosen.add(ComposeDraftStore.chosenLanguage);
-      }),
+      code: () => _selectLanguage(code),
   };
+
+  /// ⚠ ツールバーとメニューの両方がここを通る。印を付けないと、書きかけを
+  /// 戻したときに既定へ戻る (#1195)。
+  void _selectLanguage(String code) {
+    setState(() {
+      _language = code;
+      _chosen.add(ComposeDraftStore.chosenLanguage);
+    });
+    _scheduleDraftSave();
+  }
+
+  void _selectQuotePolicy(String policy) {
+    setState(() {
+      _quoteApprovalPolicy = policy;
+      _chosen.add(ComposeDraftStore.chosenQuotePolicy);
+    });
+    _scheduleDraftSave();
+  }
 
   late final Map<String, VoidCallback> _quoteApprovalSetters = {
     for (final policy in quoteApprovalLabels.keys)
-      policy: () => setState(() {
-        _quoteApprovalPolicy = policy;
-        _chosen.add(ComposeDraftStore.chosenQuotePolicy);
-      }),
+      policy: () => _selectQuotePolicy(policy),
   };
 
   /// 添付 1 件ぶんのメニューコールバック (#941)。上 2 つと同じく、ビルドのたびに
@@ -5530,7 +5663,7 @@ class _ComposeScreenState extends ConsumerState<ComposeScreen>
                   ),
                 ),
             ],
-            onSelected: (v) => setState(() => _language = v),
+            onSelected: (v) => _selectLanguage(v),
           )
         else
           DropdownButton<String>(
@@ -5540,7 +5673,7 @@ class _ComposeScreenState extends ConsumerState<ComposeScreen>
             onChanged: _sending
                 ? null
                 : (v) {
-                    if (v != null) setState(() => _language = v);
+                    if (v != null) _selectLanguage(v);
                   },
             items: _languageEntries.entries
                 .map(
@@ -5578,7 +5711,7 @@ class _ComposeScreenState extends ConsumerState<ComposeScreen>
                   ),
                 ),
             ],
-            onSelected: (v) => setState(() => _quoteApprovalPolicy = v),
+            onSelected: (v) => _selectQuotePolicy(v),
           )
         else
           DropdownButton<String?>(
@@ -5595,7 +5728,9 @@ class _ComposeScreenState extends ConsumerState<ComposeScreen>
             ),
             onChanged: _sending
                 ? null
-                : (v) => setState(() => _quoteApprovalPolicy = v),
+                : (v) {
+                    if (v != null) _selectQuotePolicy(v);
+                  },
             items: quoteApprovalLabels.entries
                 .map(
                   (e) => DropdownMenuItem(
@@ -5910,11 +6045,7 @@ class _ComposeScreenState extends ConsumerState<ComposeScreen>
                           // ⚠ **返信先が消えていると送れない (#1113)。**単独の
                           // 投稿として送る道を残す。
                           IconButton(
-                            onPressed: _sending
-                                ? null
-                                : () => setState(
-                                    () => _redraftReplyDropped = true,
-                                  ),
+                            onPressed: _sending ? null : _dropRedraftReply,
                             icon: const Icon(Icons.close, size: 18),
                             tooltip: '返信をやめる',
                             visualDensity: VisualDensity.compact,

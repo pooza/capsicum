@@ -223,4 +223,66 @@ void main() {
     await open(tester, ComposeScreen(replyTo: _post('p1')));
     expect(text(tester), 'メンション無しの返信');
   });
+
+  testWidgets('⚠⚠ 重ねて開いても、下のフォームの続きと上の書きかけの両方が残る', (tester) async {
+    await start(tester);
+    await open(tester, const ComposeScreen());
+    await tester.enterText(body(), '下の本文');
+    await tester.pump(const Duration(seconds: 5));
+
+    await open(tester, const ComposeScreen(initialText: '上'));
+    await tester.enterText(body(), '上の本文');
+    await tester.pump(const Duration(seconds: 5));
+    await navigator.currentState!.maybePop();
+    await tester.pumpAndSettle();
+
+    await tester.enterText(body(), '下の本文の続き');
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('自動保存は停止中'), findsNothing);
+    await close(tester);
+
+    await open(tester, const ComposeScreen());
+    expect(text(tester), '上の本文');
+    await tester.tap(find.text('ほかの書きかけ 1 件'));
+    await tester.pumpAndSettle();
+    expect(find.text('下の本文の続き'), findsOneWidget);
+  });
+
+  testWidgets('ハッシュタグの TL から開いて閉じるだけでは、書きかけにタグが溜まらない', (tester) async {
+    await start(tester);
+    await open(tester, const ComposeScreen());
+    await write(tester, '書きかけ');
+    await close(tester);
+    for (final tag in ['precure', 'delmulin']) {
+      await open(tester, ComposeScreen(hashtags: [tag]));
+      expect(text(tester), contains('#$tag'));
+      await close(tester);
+    }
+    await open(tester, const ComposeScreen());
+    expect(text(tester), '書きかけ');
+  });
+
+  testWidgets('「ほかの書きかけ」の削除は、確かめてから', (tester) async {
+    await start(tester);
+    await open(tester, const ComposeScreen());
+    await write(tester, '先');
+    await close(tester);
+    await open(tester, const ComposeScreen(initialText: '後'));
+    await write(tester, '書き足し');
+    await close(tester);
+    await open(tester, const ComposeScreen());
+    await tester.tap(find.text('ほかの書きかけ 1 件'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('削除'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('キャンセル'));
+    await tester.pumpAndSettle();
+    expect(find.text('先'), findsOneWidget);
+    await tester.tap(find.byTooltip('削除'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(TextButton, '削除'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('ほかの書きかけ'), findsNothing);
+  });
 }

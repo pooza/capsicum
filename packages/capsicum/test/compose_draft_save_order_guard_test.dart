@@ -24,7 +24,7 @@ void main() {
     ).readAsStringSync().split('\n');
 
     final start = lines.indexWhere(
-      (l) => l.trimRight() == '  Future<void> _saveDraft() async {',
+      (l) => l.trimRight() == '  Future<bool> _saveDraft() async {',
     );
     expect(start, isNot(-1), reason: '_saveDraft を見つけられない。シグネチャが変わったらこのテストも直す');
     final end = lines.indexWhere((l) => l == '  }', start + 1);

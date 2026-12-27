@@ -101,7 +101,7 @@ void main() {
 }
 
 const _snapshot = '  ComposeDraft _snapshotComposeDraft() {';
-const _saveDraft = '  Future<void> _saveDraft() async {';
+const _saveDraft = '  Future<bool> _saveDraft() async {';
 const _addRecipients = '  Future<void> _addRecipients() async {';
 const _removeRecipient = '  void _removeRecipient(String id) {';
 const _restoreDraft =
