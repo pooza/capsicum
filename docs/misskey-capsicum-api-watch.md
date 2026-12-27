@@ -139,6 +139,28 @@ daisskey（ダイスキー本番のフォーク本体）への**本番適用**�
 
 ## トリアージ履歴
 
+### 前倒し: 上流タグ `2026.12.0..2026.12.1`（2026-12-27 記録）
+
+⚠ **fork（`daisskey`）が 2026.12.1 を取り込む前の前倒し**で、上流のタグどうしで差分した（90 commits・セキュリティの修正を含む）。`daisskey` は `4abf11ca2e`（2026.12.0+0）のまま。ダイスキー本番・ステージングとも **2026.12.0+0**、きゅあすきーは **2026.9.1**（いずれも `/api/meta` で実測）。
+
+✅ **capsicum の修正は不要。** 🔴 **モロヘイヤに 1 件ある**（プッシュ通知・下記）。
+
+- 🔴 **actionable（モロヘイヤ側）**: プッシュの購読のキャッシュのキーが `userSwSubscriptions` から `userSwSubscriptions:v2` へ変わった。モロヘイヤは登録・解除のあとに旧キーを消しているので、無言で空振りする。新しく登録した端末や宛先が変わった端末に、最大で約 1 時間プッシュが届かない → [mulukhiya-toot-proxy#4988](https://github.com/pooza/mulukhiya-toot-proxy/issues/4988)。**ダイスキーを上げる前に入れておく。**コードを読んでの結論で、実機では未再現。⚠ **API の diff（①②）には 1 行も出ない** —— モロヘイヤが Misskey の DB / Redis を直接触る箇所（`sw_subscription` と `kvcache:*`）は、`PushNotificationService.ts` の差分を別に見る
+- **passive（対応不要を実測）**: `drive/files/create` は、トークンをフォームで送るとき `i` を `file` より前に置くことが必須になった。capsicum は Map に `file` を先に書いているが、dio の `FormData` はフィールドを全部書いてからファイルを書くので `i` が先に出る。モロヘイヤの中継も `i` が先で `file` が最後。どちらも送信するバイト列で確かめた
+- **passive**: `notes/drafts/create` / `update` / `delete` の権限が `write:account` から `write:notes` になった。capsicum は両方を要求している
+- **passive**: `antennas/create` / `update` に上限が入った（「または」100 行・「かつ」16 語・1 語 128 文字・ユーザー 1,000 件）。超えると汎用の「保存に失敗しました」になる
+- **passive**: `channels/create` / `update` の `color` がカラーコードだけになった。capsicum は `color` を送らない
+- **passive**: `users/show` の `userIds` が 100 件まで。capsicum は `userIds` で引いていない
+- **passive**: ハードワードミュートに合致したノートが通知されなくなった / 承認済みのフォローリクエストの通知が再び出なくなった / リノート先の詳細を含める深さが 2 段までになった（3 段目は返信先と同じ簡略な形）
+- **passive（ストリーミング）**: トークンの失効・凍結・削除で、サーバーが接続を 1008 で閉じるようになった。`admin` / `queueStats` / `serverStats` はモデレーター以上だけになった（capsicum は購読していない）
+- **none**: `sw/register` の 1 分 10 回の制限と 1 人 32 件までの購読（`secure: true` で外部アプリからは呼べず、モロヘイヤは行を直接書く。配信側では新しい 32 件に絞られる）/ `email-address/available` の廃止 / `drive/files/attached-chat-messages` の権限 / OAuth の認可画面の制限（capsicum は MiAuth）/ 2FA / メール / エンドポイントの遅延初期化
+- ④ の `router.definition.ts` は不変
+- **③ `@syuilo/aiscript` が 1.2.1 から 1.3.0 に上がった**。Flash 互換ハーネスは **6 / 6 pass**（ダイスキー 4・きゅあすきー 2）。⚠ ハーネスが見るのは Play の側なので、1.3.0 の新構文は確かめていない。`/// @1.0.0` 以上を宣言した Play は従来どおり gate がブラウザへ逃がす
+- ⚠ **フォークの取り込み**: `git merge-tree` の衝突は、フォークが消した CI 定義 6 件と `package.json` だけで、毎回と同じ種類
+- ⚠ **サーバーの運用側**: Node.js の最低版が 24.24.0 / 26.15.1 に上がった（chubo2 の管轄）
+
+→ `daisskey` に入ったら、次の baseline をその SHA にする。
+
 ### baseline: `4abf11ca2e`（**2026.12.0**、2026-12-18 記録）
 
 上流タグ `2026.11.1..2026.12.0` で差分した。`daisskey` は 12-14 に 2026.12.0 を取り込み済み（`4abf11ca2e`）。ダイスキー本番は **2026.12.0+0**、きゅあすきーは **2026.9.1**（いずれも `/api/meta` で実測）。
